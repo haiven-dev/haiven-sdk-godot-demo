@@ -22,6 +22,8 @@ const CHAT_CHANNEL := "chat.channel"
 const CHAT_CHANNEL_ACTIVE := "chat.channel.active"
 ## `chat.channel.deleted`: a server event.
 const CHAT_CHANNEL_DELETED := "chat.channel.deleted"
+## `chat.channel.removed`: a server event.
+const CHAT_CHANNEL_REMOVED := "chat.channel.removed"
 ## `chat.channel.updated`: a server event.
 const CHAT_CHANNEL_UPDATED := "chat.channel.updated"
 ## `chat.community.deleted`: a server event.
@@ -44,6 +46,8 @@ const CHAT_MESSAGE := "chat.message"
 const CHAT_MESSAGE_DELETED := "chat.message.deleted"
 ## `chat.message.moderated`: a server event.
 const CHAT_MESSAGE_MODERATED := "chat.message.moderated"
+## `chat.message.reaction`: a server event.
+const CHAT_MESSAGE_REACTION := "chat.message.reaction"
 ## `chat.message.updated`: a server event.
 const CHAT_MESSAGE_UPDATED := "chat.message.updated"
 ## `chat.send`: a client request, the reply to a request.
@@ -103,55 +107,57 @@ const SESSION_UPDATED := "session.updated"
 
 ## Server events by wire type, with the contract type of each payload.
 const EVENT_PAYLOADS := {
-	"account.identity.link.failed": "AccountIdentityLinkFailedV0",
-	"account.identity.linked": "AccountIdentityLinkedV0",
-	"agegate.updated": "AgegateUpdatedV0",
-	"chat.channel": "ChatChannelV0",
-	"chat.channel.deleted": "ChatChannelV0",
-	"chat.channel.updated": "ChatChannelV0",
-	"chat.community.deleted": "ChatCommunityDeletedV0",
-	"chat.community.member.joined": "ChatCommunityMemberV0",
-	"chat.community.member.left": "ChatCommunityMemberV0",
-	"chat.community.updated": "ChatCommunityUpdateV0",
-	"chat.dm.left": "ChatDmV0",
-	"chat.dm.new": "ChatDmV0",
-	"chat.message": "ChatMessageV0",
-	"chat.message.deleted": "ChatMessageV0",
-	"chat.message.moderated": "ChatMessageModeratedV0",
-	"chat.message.updated": "ChatMessageV0",
-	"chat.typing": "ChatTypingV0",
-	"entitlements.updated": "EntitlementsUpdatedV0",
-	"friends.removed": "FriendRemovedV0",
-	"friends.request.accepted": "FriendRelationshipV0",
-	"friends.request.new": "FriendRequestV0",
-	"motd": "MotdV0",
-	"notifications.delete": "NotificationDeleteV0",
-	"notifications.new": "NotificationV0",
-	"p2p.signal.ack": "P2pSignalAckEventV0",
-	"p2p.signal.received": "P2pSignalReceivedV0",
-	"presence.updated": "PresenceV0",
-	"session.closed": "SessionClosedV0",
-	"session.member.joined": "SessionMemberJoinedV0",
-	"session.member.left": "SessionMemberLeftV0",
-	"session.updated": "SessionUpdatedV0",
+	"account.identity.link.failed": "V0.AccountIdentityLinkFailed",
+	"account.identity.linked": "V0.AccountIdentityLinked",
+	"agegate.updated": "V0.AgegateUpdated",
+	"chat.channel": "V0.ChatChannel",
+	"chat.channel.deleted": "V0.ChatChannel",
+	"chat.channel.removed": "V0.ChatChannelRemoved",
+	"chat.channel.updated": "V0.ChatChannel",
+	"chat.community.deleted": "V0.ChatCommunityDeleted",
+	"chat.community.member.joined": "V0.ChatCommunityMember",
+	"chat.community.member.left": "V0.ChatCommunityMember",
+	"chat.community.updated": "V0.ChatCommunityUpdate",
+	"chat.dm.left": "V0.ChatDm",
+	"chat.dm.new": "V0.ChatDm",
+	"chat.message": "V0.ChatMessage",
+	"chat.message.deleted": "V0.ChatMessage",
+	"chat.message.moderated": "V0.ChatMessageModerated",
+	"chat.message.reaction": "V0.ChatMessageReaction",
+	"chat.message.updated": "V0.ChatMessage",
+	"chat.typing": "V0.ChatTyping",
+	"entitlements.updated": "V0.EntitlementsUpdated",
+	"friends.removed": "V0.FriendRemoved",
+	"friends.request.accepted": "V0.FriendRelationship",
+	"friends.request.new": "V0.FriendRequest",
+	"motd": "V0.Motd",
+	"notifications.delete": "V0.NotificationDelete",
+	"notifications.new": "V0.Notification",
+	"p2p.signal.ack": "V0.P2pSignalAckEvent",
+	"p2p.signal.received": "V0.P2pSignalReceived",
+	"presence.updated": "V0.Presence",
+	"session.closed": "V0.SessionClosed",
+	"session.member.joined": "V0.SessionMemberJoined",
+	"session.member.left": "V0.SessionMemberLeft",
+	"session.updated": "V0.SessionUpdated",
 }
 
 ## Client requests by wire type: payload, reply type, and reply payload contract types.
 const REQUESTS := {
-	"chat.channel.active": {"payload": "ChatActiveChannelV0", "reply_type": "", "reply_payload": ""},
-	"chat.edit": {"payload": "ChatEditRequestV0", "reply_type": "chat.edit", "reply_payload": "ChatMessageSubmissionV0"},
-	"chat.send": {"payload": "ChatSendRequestV0", "reply_type": "chat.send", "reply_payload": "ChatMessageSubmissionV0"},
-	"chat.typing": {"payload": "ChatTypingV0", "reply_type": "", "reply_payload": ""},
-	"notifications.get": {"payload": "NotificationGetRequestV0", "reply_type": "notifications.get", "reply_payload": "NotificationV0"},
-	"notifications.list": {"payload": "", "reply_type": "notifications.list", "reply_payload": "NotificationListV0"},
-	"notifications.list.unread": {"payload": "", "reply_type": "notifications.list.unread", "reply_payload": "NotificationListV0"},
-	"notifications.read": {"payload": "NotificationReadRequestV0", "reply_type": "notifications.read", "reply_payload": ""},
-	"notifications.update": {"payload": "NotificationUpdateRequestV0", "reply_type": "notifications.update", "reply_payload": "NotificationV0"},
-	"p2p.ice.servers": {"payload": "", "reply_type": "p2p.ice.servers", "reply_payload": "P2pIceServersReplyV0"},
-	"p2p.signal": {"payload": "P2pSignalV0", "reply_type": "p2p.signal", "reply_payload": ""},
-	"p2p.signal.ack": {"payload": "P2pSignalAckV0", "reply_type": "p2p.signal.ack", "reply_payload": ""},
-	"session.peer.connected": {"payload": "SessionPeerConnectedV0", "reply_type": "session.peer.connected", "reply_payload": ""},
-	"session.resume": {"payload": "SessionResumeRequestV0", "reply_type": "session.resume", "reply_payload": "SessionResumeReplyV0"},
+	"chat.channel.active": {"payload": "V0.ChatActiveChannel", "reply_type": "", "reply_payload": ""},
+	"chat.edit": {"payload": "V0.ChatEditRequest", "reply_type": "chat.edit", "reply_payload": "V0.ChatMessageSubmission"},
+	"chat.send": {"payload": "V0.ChatSendRequest", "reply_type": "chat.send", "reply_payload": "V0.ChatMessageSubmission"},
+	"chat.typing": {"payload": "V0.ChatTyping", "reply_type": "", "reply_payload": ""},
+	"notifications.get": {"payload": "V0.NotificationGetRequest", "reply_type": "notifications.get", "reply_payload": "V0.Notification"},
+	"notifications.list": {"payload": "", "reply_type": "notifications.list", "reply_payload": "V0.NotificationList"},
+	"notifications.list.unread": {"payload": "", "reply_type": "notifications.list.unread", "reply_payload": "V0.NotificationList"},
+	"notifications.read": {"payload": "V0.NotificationReadRequest", "reply_type": "notifications.read", "reply_payload": ""},
+	"notifications.update": {"payload": "V0.NotificationUpdateRequest", "reply_type": "notifications.update", "reply_payload": "V0.Notification"},
+	"p2p.ice.servers": {"payload": "", "reply_type": "p2p.ice.servers", "reply_payload": "V0.P2pIceServersReply"},
+	"p2p.signal": {"payload": "V0.P2pSignal", "reply_type": "p2p.signal", "reply_payload": ""},
+	"p2p.signal.ack": {"payload": "V0.P2pSignalAck", "reply_type": "p2p.signal.ack", "reply_payload": ""},
+	"session.peer.connected": {"payload": "V0.SessionPeerConnected", "reply_type": "session.peer.connected", "reply_payload": ""},
+	"session.resume": {"payload": "V0.SessionResumeRequest", "reply_type": "session.resume", "reply_payload": "V0.SessionResumeReply"},
 	"ping": {"payload": "", "reply_type": "pong", "reply_payload": ""},
 }
 
@@ -171,16 +177,16 @@ func chat_channel_active(payload: Dictionary) -> Dictionary:
 	return _send.call("chat.channel.active", payload)
 
 
-## Sends `chat.edit`. Answered by `chat.edit` (ChatMessageSubmissionV0), or refused with an error code. Fans out `chat.message.updated`.
+## Sends `chat.edit`. Answered by `chat.edit` (V0.ChatMessageSubmission), or refused with an error code. Fans out `chat.message.updated`.
 ## Schema: chat-edit-request/v0
-## Error codes (open: an unlisted code is still possible): forbidden, internal_error, invalid_payload, message_not_found.
+## Error codes (open: an unlisted code is still possible): emoji_not_owned, forbidden, internal_error, invalid_emoji, invalid_payload, message_not_found.
 func chat_edit(payload: Dictionary) -> Dictionary:
 	return _send.call("chat.edit", payload)
 
 
-## Sends `chat.send`. Answered by `chat.send` (ChatMessageSubmissionV0), or refused with an error code. Fans out `chat.message`.
+## Sends `chat.send`. Answered by `chat.send` (V0.ChatMessageSubmission), or refused with an error code. Fans out `chat.message`.
 ## Schema: chat-send-request/v0
-## Error codes (open: an unlisted code is still possible): client_message_id_conflict, client_message_id_invalid, content_required, content_too_long, forbidden, internal_error, invalid_channel_id, invalid_parent_message_id, invalid_payload, not_channel_member.
+## Error codes (open: an unlisted code is still possible): client_message_id_conflict, client_message_id_invalid, content_required, content_too_long, emoji_not_owned, forbidden, internal_error, invalid_channel_id, invalid_emoji, invalid_parent_message_id, invalid_payload, not_channel_member.
 func chat_send(payload: Dictionary) -> Dictionary:
 	return _send.call("chat.send", payload)
 
@@ -192,20 +198,20 @@ func chat_typing(payload: Dictionary) -> Dictionary:
 	return _send.call("chat.typing", payload)
 
 
-## Sends `notifications.get`. Answered by `notifications.get` (NotificationV0), or refused with an error code.
+## Sends `notifications.get`. Answered by `notifications.get` (V0.Notification), or refused with an error code.
 ## Schema: notification-get-request/v0
 ## Error codes (open: an unlisted code is still possible): db_failed, internal_error, invalid_payload.
 func notifications_get(payload: Dictionary) -> Dictionary:
 	return _send.call("notifications.get", payload)
 
 
-## Sends `notifications.list`. Answered by `notifications.list` (NotificationListV0), or refused with an error code.
+## Sends `notifications.list`. Answered by `notifications.list` (V0.NotificationList), or refused with an error code.
 ## Error codes (open: an unlisted code is still possible): db_failed, internal_error, invalid_payload.
 func notifications_list() -> Dictionary:
 	return _send.call("notifications.list", null)
 
 
-## Sends `notifications.list.unread`. Answered by `notifications.list.unread` (NotificationListV0), or refused with an error code.
+## Sends `notifications.list.unread`. Answered by `notifications.list.unread` (V0.NotificationList), or refused with an error code.
 ## Error codes (open: an unlisted code is still possible): db_failed, internal_error, invalid_payload.
 func notifications_list_unread() -> Dictionary:
 	return _send.call("notifications.list.unread", null)
@@ -218,14 +224,14 @@ func notifications_read(payload: Dictionary) -> Dictionary:
 	return _send.call("notifications.read", payload)
 
 
-## Sends `notifications.update`. Answered by `notifications.update` (NotificationV0), or refused with an error code.
+## Sends `notifications.update`. Answered by `notifications.update` (V0.Notification), or refused with an error code.
 ## Schema: notification-update-request/v0
 ## Error codes (open: an unlisted code is still possible): db_failed, internal_error, invalid_payload.
 func notifications_update(payload: Dictionary) -> Dictionary:
 	return _send.call("notifications.update", payload)
 
 
-## Sends `p2p.ice.servers`. Answered by `p2p.ice.servers` (P2pIceServersReplyV0), or refused with an error code.
+## Sends `p2p.ice.servers`. Answered by `p2p.ice.servers` (V0.P2pIceServersReply), or refused with an error code.
 ## Error codes (open: an unlisted code is still possible): internal_error, rate_limited, relay_unavailable, session_not_found.
 func p2p_ice_servers() -> Dictionary:
 	return _send.call("p2p.ice.servers", null)
@@ -252,7 +258,7 @@ func session_peer_connected(payload: Dictionary) -> Dictionary:
 	return _send.call("session.peer.connected", payload)
 
 
-## Sends `session.resume`. Answered by `session.resume` (SessionResumeReplyV0), or refused with an error code.
+## Sends `session.resume`. Answered by `session.resume` (V0.SessionResumeReply), or refused with an error code.
 ## Schema: session-resume-request/v0
 ## Error codes (open: an unlisted code is still possible): internal_error, invalid_payload, rate_limited, session_not_found.
 func session_resume(payload: Dictionary) -> Dictionary:
@@ -277,187 +283,199 @@ func off_event(type: String, handler: Callable) -> void:
 		_handlers[type].erase(handler)
 
 
-## `account.identity.link.failed`, carrying AccountIdentityLinkFailedV0.
+## `account.identity.link.failed`, carrying V0.AccountIdentityLinkFailed.
 ## Schema: account-identity-link-failed/v0
 func on_account_identity_link_failed(handler: Callable) -> void:
 	on_event("account.identity.link.failed", handler)
 
 
-## `account.identity.linked`, carrying AccountIdentityLinkedV0.
+## `account.identity.linked`, carrying V0.AccountIdentityLinked.
 ## Schema: account-identity-linked/v0
 func on_account_identity_linked(handler: Callable) -> void:
 	on_event("account.identity.linked", handler)
 
 
-## `agegate.updated`, carrying AgegateUpdatedV0.
+## `agegate.updated`, carrying V0.AgegateUpdated.
 ## Schema: agegate-updated/v0
 func on_agegate_updated(handler: Callable) -> void:
 	on_event("agegate.updated", handler)
 
 
-## `chat.channel`, carrying ChatChannelV0.
+## `chat.channel`, carrying V0.ChatChannel.
 ## Schema: chat-channel/v0
 func on_chat_channel(handler: Callable) -> void:
 	on_event("chat.channel", handler)
 
 
-## `chat.channel.deleted`, carrying ChatChannelV0.
+## `chat.channel.deleted`, carrying V0.ChatChannel.
 ## Schema: chat-channel/v0
 func on_chat_channel_deleted(handler: Callable) -> void:
 	on_event("chat.channel.deleted", handler)
 
 
-## `chat.channel.updated`, carrying ChatChannelV0.
+## `chat.channel.removed`, carrying V0.ChatChannelRemoved.
+## Schema: chat-channel-removed/v0
+func on_chat_channel_removed(handler: Callable) -> void:
+	on_event("chat.channel.removed", handler)
+
+
+## `chat.channel.updated`, carrying V0.ChatChannel.
 ## Schema: chat-channel/v0
 func on_chat_channel_updated(handler: Callable) -> void:
 	on_event("chat.channel.updated", handler)
 
 
-## `chat.community.deleted`, carrying ChatCommunityDeletedV0.
+## `chat.community.deleted`, carrying V0.ChatCommunityDeleted.
 ## Schema: chat-community-deleted/v0
 func on_chat_community_deleted(handler: Callable) -> void:
 	on_event("chat.community.deleted", handler)
 
 
-## `chat.community.member.joined`, carrying ChatCommunityMemberV0.
+## `chat.community.member.joined`, carrying V0.ChatCommunityMember.
 ## Schema: chat-community-member/v0
 func on_chat_community_member_joined(handler: Callable) -> void:
 	on_event("chat.community.member.joined", handler)
 
 
-## `chat.community.member.left`, carrying ChatCommunityMemberV0.
+## `chat.community.member.left`, carrying V0.ChatCommunityMember.
 ## Schema: chat-community-member/v0
 func on_chat_community_member_left(handler: Callable) -> void:
 	on_event("chat.community.member.left", handler)
 
 
-## `chat.community.updated`, carrying ChatCommunityUpdateV0.
+## `chat.community.updated`, carrying V0.ChatCommunityUpdate.
 ## Schema: chat-community-update/v0
 func on_chat_community_updated(handler: Callable) -> void:
 	on_event("chat.community.updated", handler)
 
 
-## `chat.dm.left`, carrying ChatDmV0.
+## `chat.dm.left`, carrying V0.ChatDm.
 ## Schema: chat-dm/v0
 func on_chat_dm_left(handler: Callable) -> void:
 	on_event("chat.dm.left", handler)
 
 
-## `chat.dm.new`, carrying ChatDmV0.
+## `chat.dm.new`, carrying V0.ChatDm.
 ## Schema: chat-dm/v0
 func on_chat_dm_new(handler: Callable) -> void:
 	on_event("chat.dm.new", handler)
 
 
-## `chat.message`, carrying ChatMessageV0.
+## `chat.message`, carrying V0.ChatMessage.
 ## Schema: chat-message/v0
 func on_chat_message(handler: Callable) -> void:
 	on_event("chat.message", handler)
 
 
-## `chat.message.deleted`, carrying ChatMessageV0.
+## `chat.message.deleted`, carrying V0.ChatMessage.
 ## Schema: chat-message/v0
 func on_chat_message_deleted(handler: Callable) -> void:
 	on_event("chat.message.deleted", handler)
 
 
-## `chat.message.moderated`, carrying ChatMessageModeratedV0.
+## `chat.message.moderated`, carrying V0.ChatMessageModerated.
 ## Schema: chat-message-moderated/v0
 func on_chat_message_moderated(handler: Callable) -> void:
 	on_event("chat.message.moderated", handler)
 
 
-## `chat.message.updated`, carrying ChatMessageV0.
+## `chat.message.reaction`, carrying V0.ChatMessageReaction.
+## Schema: chat-message-reaction/v0
+func on_chat_message_reaction(handler: Callable) -> void:
+	on_event("chat.message.reaction", handler)
+
+
+## `chat.message.updated`, carrying V0.ChatMessage.
 ## Schema: chat-message/v0
 func on_chat_message_updated(handler: Callable) -> void:
 	on_event("chat.message.updated", handler)
 
 
-## `chat.typing`, carrying ChatTypingV0.
+## `chat.typing`, carrying V0.ChatTyping.
 ## Schema: chat-typing/v0
 func on_chat_typing(handler: Callable) -> void:
 	on_event("chat.typing", handler)
 
 
-## `entitlements.updated`, carrying EntitlementsUpdatedV0.
+## `entitlements.updated`, carrying V0.EntitlementsUpdated.
 ## Schema: entitlements-updated/v0
 func on_entitlements_updated(handler: Callable) -> void:
 	on_event("entitlements.updated", handler)
 
 
-## `friends.removed`, carrying FriendRemovedV0.
+## `friends.removed`, carrying V0.FriendRemoved.
 ## Schema: friend-removed/v0
 func on_friends_removed(handler: Callable) -> void:
 	on_event("friends.removed", handler)
 
 
-## `friends.request.accepted`, carrying FriendRelationshipV0.
+## `friends.request.accepted`, carrying V0.FriendRelationship.
 ## Schema: friend-relationship/v0
 func on_friends_request_accepted(handler: Callable) -> void:
 	on_event("friends.request.accepted", handler)
 
 
-## `friends.request.new`, carrying FriendRequestV0.
+## `friends.request.new`, carrying V0.FriendRequest.
 ## Schema: friend-request/v0
 func on_friends_request_new(handler: Callable) -> void:
 	on_event("friends.request.new", handler)
 
 
-## `motd`, carrying MotdV0.
+## `motd`, carrying V0.Motd.
 ## Schema: motd/v0
 func on_motd(handler: Callable) -> void:
 	on_event("motd", handler)
 
 
-## `notifications.delete`, carrying NotificationDeleteV0.
+## `notifications.delete`, carrying V0.NotificationDelete.
 ## Schema: notification-delete/v0
 func on_notifications_delete(handler: Callable) -> void:
 	on_event("notifications.delete", handler)
 
 
-## `notifications.new`, carrying NotificationV0.
+## `notifications.new`, carrying V0.Notification.
 ## Schema: notification/v0
 func on_notifications_new(handler: Callable) -> void:
 	on_event("notifications.new", handler)
 
 
-## `p2p.signal.ack`, carrying P2pSignalAckEventV0.
+## `p2p.signal.ack`, carrying V0.P2pSignalAckEvent.
 ## Schema: p2p-signal-ack-event/v0
 func on_p2p_signal_ack(handler: Callable) -> void:
 	on_event("p2p.signal.ack", handler)
 
 
-## `p2p.signal.received`, carrying P2pSignalReceivedV0.
+## `p2p.signal.received`, carrying V0.P2pSignalReceived.
 ## Schema: p2p-signal-received/v0
 func on_p2p_signal_received(handler: Callable) -> void:
 	on_event("p2p.signal.received", handler)
 
 
-## `presence.updated`, carrying PresenceV0.
+## `presence.updated`, carrying V0.Presence.
 ## Schema: presence/v0
 func on_presence_updated(handler: Callable) -> void:
 	on_event("presence.updated", handler)
 
 
-## `session.closed`, carrying SessionClosedV0.
+## `session.closed`, carrying V0.SessionClosed.
 ## Schema: session-closed/v0
 func on_session_closed(handler: Callable) -> void:
 	on_event("session.closed", handler)
 
 
-## `session.member.joined`, carrying SessionMemberJoinedV0.
+## `session.member.joined`, carrying V0.SessionMemberJoined.
 ## Schema: session-member-joined/v0
 func on_session_member_joined(handler: Callable) -> void:
 	on_event("session.member.joined", handler)
 
 
-## `session.member.left`, carrying SessionMemberLeftV0.
+## `session.member.left`, carrying V0.SessionMemberLeft.
 ## Schema: session-member-left/v0
 func on_session_member_left(handler: Callable) -> void:
 	on_event("session.member.left", handler)
 
 
-## `session.updated`, carrying SessionUpdatedV0.
+## `session.updated`, carrying V0.SessionUpdated.
 ## Schema: session-updated/v0
 func on_session_updated(handler: Callable) -> void:
 	on_event("session.updated", handler)

@@ -4,8 +4,10 @@
 # A session is one socket, so this outlives sessions: attach each session the
 # game opens, including after a reconnect. Every send carries a client message
 # id; a send unanswered when its socket closes becomes UNCONFIRMED, and the next
-# attach resends it under the same id, which the server deduplicates. Nothing
-# here fails on a network error: a send without a usable session is kept and
+# attach resends it under the same id, which the server deduplicates. A held
+# message stays in the outbox until `chat.message.moderated`, which the server
+# sends only to the author with the send's client message id, moves it to the
+# new state. Nothing here fails on a network error: a send without a usable session is kept and
 # resent on attach, so a chat failure never interrupts gameplay.
 #
 #     var chat := HaivenChat.new()
@@ -25,6 +27,7 @@ const CHAT_CHANNEL_ACTIVE := "chat.channel.active"
 const CHAT_MESSAGE := "chat.message"
 const CHAT_MESSAGE_UPDATED := "chat.message.updated"
 const CHAT_MESSAGE_DELETED := "chat.message.deleted"
+const CHAT_MESSAGE_MODERATED := "chat.message.moderated"
 
 ## Where a message this player sent stands.
 enum OutgoingState {
@@ -36,7 +39,8 @@ enum OutgoingState {
 	## Accepted and visible to the channel (`allowed` or `warned`).
 	ACCEPTED,
 	## Accepted but held for moderation (`pending`, `review_pending`, or a state
-	## minted after this build).
+	## minted after this build). Not final: a later `chat.message.moderated` moves
+	## it on.
 	HELD,
 	## Accepted but not shown (`hidden` or `blocked`).
 	REMOVED,
@@ -197,7 +201,8 @@ func clear_active_channel(channel_id: String) -> void:
 		_active_channel_id = ""
 
 
-## Stops tracking a message, normally one in a final state.
+## Stops tracking a message, normally one in a final state. HELD is not final:
+## a forgotten held message never learns its moderation decision.
 func forget(message: OutgoingMessage) -> void:
 	_outbox.erase(message)
 	for request_id: String in _by_request.keys():
@@ -274,6 +279,30 @@ func _on_event(frame: Dictionary) -> void:
 			message_deleted.emit(payload)
 		CHAT_TYPING:
 			typing.emit(payload)
+		CHAT_MESSAGE_MODERATED:
+			_on_moderated(payload)
+
+
+# A later moderation decision on a message this player sent, such as a held
+# message the moderation service allowed or blocked.
+func _on_moderated(payload: Dictionary) -> void:
+	var message: OutgoingMessage = null
+	var client_message_id := str(payload.get("clientMessageId", ""))
+	var message_id := str(payload.get("messageId", ""))
+	if client_message_id != "":
+		message = find(client_message_id)
+	elif message_id != "":
+		for tracked in _outbox:
+			if tracked.message_id == message_id:
+				message = tracked
+				break
+	# A refused send never became a message, so no decision applies to it.
+	if message == null or message.state == OutgoingState.REFUSED:
+		return
+	if message.message_id == "":
+		message.message_id = message_id
+	message.moderation_state = str(payload.get("moderationState", ""))
+	_change(message, state_for(message.moderation_state))
 
 
 func _on_closed(_code: int, _reason: String) -> void:

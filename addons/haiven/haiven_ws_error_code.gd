@@ -122,6 +122,10 @@ const UNKNOWN_AVAILABILITY: String = "unknown_availability"
 const INVALID_STATUS_EMOJI: String = "invalid_status_emoji"
 ## The registered `status_text_too_long` wire value.
 const STATUS_TEXT_TOO_LONG: String = "status_text_too_long"
+## The registered `invalid_emoji` wire value.
+const INVALID_EMOJI: String = "invalid_emoji"
+## The registered `emoji_not_owned` wire value.
+const EMOJI_NOT_OWNED: String = "emoji_not_owned"
 ## The registered `age_assurance_unavailable` wire value.
 const AGE_ASSURANCE_UNAVAILABLE: String = "age_assurance_unavailable"
 ## The registered `age_verification_required` wire value.
@@ -202,6 +206,8 @@ const _REGISTERED := {
 	UNKNOWN_AVAILABILITY: true,
 	INVALID_STATUS_EMOJI: true,
 	STATUS_TEXT_TOO_LONG: true,
+	INVALID_EMOJI: true,
+	EMOJI_NOT_OWNED: true,
 	AGE_ASSURANCE_UNAVAILABLE: true,
 	AGE_VERIFICATION_REQUIRED: true,
 	PARENTAL_CONSENT_REQUIRED: true,

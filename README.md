@@ -19,6 +19,36 @@ its own scene and the Haiven GDScript addon.
 The scene opens offline without configuration. See [Connecting to Haiven](#connecting-to-haiven)
 for live chat and inventory.
 
+## Run the demo binary
+
+Files ending in `-source` are source; everything else is a ready-to-use
+binary. Each [release](https://github.com/haiven-dev/haiven-sdk-godot-demo/releases)
+carries a ready-to-run build for each platform, listed in
+`SHA256SUMS.binaries`, beside the project source. In
+[v0.1.0-preview.2](https://github.com/haiven-dev/haiven-sdk-godot-demo/releases/tag/v0.1.0-preview.2)
+they are:
+
+| Platform | Download | Run |
+|---|---|---|
+| Linux x64 | `haiven-godot-demo-player-0.1.0-preview.2-linux-x64.tar.gz` | `./HaivenGodotDemo.x86_64` |
+| Windows x64 | `haiven-godot-demo-player-0.1.0-preview.2-windows-x64.tar.gz` | `HaivenGodotDemo.exe` |
+| macOS | `haiven-godot-demo-player-0.1.0-preview.2-macos.tar.gz` | `HaivenGodotDemo.app`, from the `HaivenGodotDemo.zip` inside |
+
+Every release names them `haiven-godot-demo-player-<version>-<platform>.tar.gz`
+and the source `haiven-godot-demo-<version>-source.zip`. Verify the download
+with `sha256sum --ignore-missing -c SHA256SUMS.binaries` (on macOS,
+`shasum -a 256 --ignore-missing -c SHA256SUMS.binaries`), extract the whole
+archive, and run the player from the extracted folder with
+`HaivenGodotDemo.pck` beside it. On macOS, extract the app with
+`ditto -x -k haiven-godot-demo-macos/HaivenGodotDemo.zip .`. It is ad-hoc
+signed and not notarized, so approve its first launch under **System
+Settings → Privacy & Security → Open Anyway**, or remove the quarantine flag
+from a copy you verified with `xattr -dr com.apple.quarantine HaivenGodotDemo.app`.
+The Windows player is not code-signed, so SmartScreen may ask you to confirm
+with **More info → Run anyway**. The player reads the `HAIVEN_DEMO_*`
+settings in [Connecting to Haiven](#connecting-to-haiven) from its
+environment and starts offline without them.
+
 ## What is here
 
 The pieces follow the injection points Haiven was asked to show in Godot:
@@ -87,9 +117,9 @@ configure the integration and launch the editor from the same environment.
 
    | Variable | Default | Effect |
    |---|---|---|
-   | `HAIVEN_DEMO_SIGN_IN_URL` | unset | Haiven's frontend game sign-in page. It is never inferred from the API URL. SBX uses `https://sbx.haiven.gg/connect/game`; STG uses `https://haiven.gg/connect/game` |
+   | `HAIVEN_DEMO_SIGN_IN_URL` | unset | Haiven's frontend game sign-in page. It is never inferred from the API URL. Use `https://haiven.gg/connect/game`. |
    | `HAIVEN_DEMO_INTEGRATION_ID` | unset | The game integration the sign-in belongs to |
-   | `HAIVEN_DEMO_REDIRECT_URI` | `http://127.0.0.1:47615/haiven/callback` | The registered browser callback. This is the loopback already registered for the SBX game integration. Boss Room uses the same URI. The game does not listen on this port. Set this to replace the default. It must be in the integration's `allowedRedirectUris` exactly |
+   | `HAIVEN_DEMO_REDIRECT_URI` | `http://127.0.0.1:47615/haiven/callback` | The registered browser callback. This is the loopback already registered for the game integration. Boss Room uses the same URI. The game does not listen on this port. Set this to replace the default. It must be in the integration's `allowedRedirectUris` exactly |
    | `HAIVEN_DEMO_ACCESS_TOKEN` | unset | A player access token. When set, the demo starts signed in and never opens a browser |
 
 2. Open `project.godot` in Godot 4.5.1 from that environment and run it. With a variable
@@ -136,7 +166,7 @@ listens on 47615 only while it is signing in, and Lyra uses 28823, so this
 demo can run beside them.
 
 For SBX, a test player needs only an SBX Haiven account: the sign-in page at
-`https://sbx.haiven.gg/connect/game` signs the player in or registers them,
+`https://haiven.gg/connect/game` signs the player in or registers them,
 and the demo receives the credential itself. There is no token to copy by hand.
 
 ## Building a standalone player
@@ -188,7 +218,16 @@ run. Without them it starts offline and logs which one is missing.
 | Export presets load | `make check-godot`, stage `demo-export` | Runs `--export-release` for each preset. With templates installed, each preset must write its player. Without them, missing templates must be the only configuration error, so a broken or incomplete preset still fails |
 | Scene runs | `godot --headless --path <staged demo> --quit-after 60` | Exits 0 with no engine errors or warnings, with the autoload loaded |
 | Sign-in behaves | `make check-godot` | `HAIVEN_TEST_PASS demo_sign_in 38`: the loopback listener over a real `127.0.0.1` socket (exact redirect, 404 for other paths, a `no-store` page that echoes nothing, failed bind), the default registered redirect `http://127.0.0.1:47615/haiven/callback` for SBX and a local sign-in page, an explicit `HAIVEN_DEMO_REDIRECT_URI` override, an ephemeral `delivery_uri` that is not the registered redirect, and the sign-in states with the browser and exchange injected (success, cancel, wait timeout, expiry, REST `401` vs `403`, `credential_revoked`, `auth.expired` re-auth, a later sign-in does not resend the previous account's chat, and a late entitlements response does not refill inventory or sign the next account out) |
-| Against a live server | The steps above, against sbx or stg | Not automated: it needs a browser sign-in, a channel, and an item entitlement, and the redirect registered on the integration |
+| Against a live server | The steps above, against https://haiven.gg | Not automated: it needs a browser sign-in, a channel, and an item entitlement, and the redirect registered on the integration |
+
+## License
+
+Haiven's source in this repository, the demo and the `addons/haiven` addon, is
+licensed under the Apache License, Version 2.0 (SPDX `Apache-2.0`). The terms
+are in `LICENSE`, and the addon carries the same text at
+`addons/haiven/LICENSE`. Contributions are accepted under that license.
+
+Godot Engine is not part of this repository; it has its own MIT license.
 
 <!-- features:start (generated by codegen/features.py; do not edit) -->
 
@@ -205,6 +244,9 @@ This table summarizes the SDK used by this demo. The demo exercises the features
 | REST | ○ |
 | Game login handoff | ○ |
 | P2P sessions | ○ |
+| Credential lifecycle | ~ |
+| GUIDE | ~ |
+| Chat | ○ |
 | API surface | ✅ |
 | Product | ~ |
 | Developer experience | ~ |

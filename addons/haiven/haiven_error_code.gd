@@ -30,6 +30,8 @@ const RESOURCE_NOT_FOUND: String = "resource_not_found"
 const RESOURCE_ALREADY_EXISTS: String = "resource_already_exists"
 ## The registered `media_rejected` wire value.
 const MEDIA_REJECTED: String = "media_rejected"
+## The registered `media_too_large` wire value.
+const MEDIA_TOO_LARGE: String = "media_too_large"
 ## The registered `invalid_form_request` wire value.
 const INVALID_FORM_REQUEST: String = "invalid_form_request"
 ## The registered `message_not_found` wire value.
@@ -190,6 +192,12 @@ const UNKNOWN_AVAILABILITY: String = "unknown_availability"
 const INVALID_STATUS_EMOJI: String = "invalid_status_emoji"
 ## The registered `status_text_too_long` wire value.
 const STATUS_TEXT_TOO_LONG: String = "status_text_too_long"
+## The registered `invalid_emoji` wire value.
+const INVALID_EMOJI: String = "invalid_emoji"
+## The registered `emoji_not_owned` wire value.
+const EMOJI_NOT_OWNED: String = "emoji_not_owned"
+## The registered `reaction_limit_reached` wire value.
+const REACTION_LIMIT_REACHED: String = "reaction_limit_reached"
 ## The registered `bio_too_long` wire value.
 const BIO_TOO_LONG: String = "bio_too_long"
 ## The registered `headline_too_long` wire value.
@@ -292,8 +300,6 @@ const REWARD_NOT_ELIGIBLE: String = "reward_not_eligible"
 const REWARD_ALREADY_CLAIMED: String = "reward_already_claimed"
 ## The registered `reward_claim_conflict` wire value.
 const REWARD_CLAIM_CONFLICT: String = "reward_claim_conflict"
-## The registered `refund_in_progress` wire value.
-const REFUND_IN_PROGRESS: String = "refund_in_progress"
 ## The registered `app_in_review` wire value.
 const APP_IN_REVIEW: String = "app_in_review"
 ## The registered `email_registered_with_sso` wire value.
@@ -312,6 +318,8 @@ const LAST_SIGN_IN_METHOD: String = "last_sign_in_method"
 const JURISDICTION_REQUIRED: String = "jurisdiction_required"
 ## The registered `jurisdiction_invalid` wire value.
 const JURISDICTION_INVALID: String = "jurisdiction_invalid"
+## The registered `jurisdiction_mismatch` wire value.
+const JURISDICTION_MISMATCH: String = "jurisdiction_mismatch"
 ## The registered `age_assurance_unavailable` wire value.
 const AGE_ASSURANCE_UNAVAILABLE: String = "age_assurance_unavailable"
 ## The registered `age_verification_required` wire value.
@@ -352,6 +360,8 @@ const EMAIL_SEND_FAILED: String = "email_send_failed"
 const STEAM_APP_NOT_FOUND: String = "steam_app_not_found"
 ## The registered `invalid_app_name` wire value.
 const INVALID_APP_NAME: String = "invalid_app_name"
+## The registered `release_day_required` wire value.
+const RELEASE_DAY_REQUIRED: String = "release_day_required"
 ## The registered `client_closed_request` wire value.
 const CLIENT_CLOSED_REQUEST: String = "client_closed_request"
 ## The registered `session_not_found` wire value.
@@ -372,6 +382,46 @@ const SESSION_UPDATE_REFUSED: String = "session_update_refused"
 const GAME_ACCESS_REQUIRED: String = "game_access_required"
 ## The registered `relay_unavailable` wire value.
 const RELAY_UNAVAILABLE: String = "relay_unavailable"
+## The registered `invalid_join_policy` wire value.
+const INVALID_JOIN_POLICY: String = "invalid_join_policy"
+## The registered `community_invite_only` wire value.
+const COMMUNITY_INVITE_ONLY: String = "community_invite_only"
+## The registered `official_community_must_stay_public` wire value.
+const OFFICIAL_COMMUNITY_MUST_STAY_PUBLIC: String = "official_community_must_stay_public"
+## The registered `community_open` wire value.
+const COMMUNITY_OPEN: String = "community_open"
+## The registered `already_community_member` wire value.
+const ALREADY_COMMUNITY_MEMBER: String = "already_community_member"
+## The registered `join_request_pending` wire value.
+const JOIN_REQUEST_PENDING: String = "join_request_pending"
+## The registered `app_not_published` wire value.
+const APP_NOT_PUBLISHED: String = "app_not_published"
+## The registered `app_not_approved` wire value.
+const APP_NOT_APPROVED: String = "app_not_approved"
+## The registered `official_name_reserved` wire value.
+const OFFICIAL_NAME_RESERVED: String = "official_name_reserved"
+## The registered `invalid_channel_audience` wire value.
+const INVALID_CHANNEL_AUDIENCE: String = "invalid_channel_audience"
+## The registered `studio_owner_changed` wire value.
+const STUDIO_OWNER_CHANGED: String = "studio_owner_changed"
+## The registered `owner_not_eligible` wire value.
+const OWNER_NOT_ELIGIBLE: String = "owner_not_eligible"
+## The registered `invalid_reason` wire value.
+const INVALID_REASON: String = "invalid_reason"
+## The registered `last_super_admin` wire value.
+const LAST_SUPER_ADMIN: String = "last_super_admin"
+## The registered `admin_studio_invites_disabled` wire value.
+const ADMIN_STUDIO_INVITES_DISABLED: String = "admin_studio_invites_disabled"
+## The registered `upload_missing` wire value.
+const UPLOAD_MISSING: String = "upload_missing"
+## The registered `upload_content_type_mismatch` wire value.
+const UPLOAD_CONTENT_TYPE_MISMATCH: String = "upload_content_type_mismatch"
+## The registered `insufficient_game_items` wire value.
+const INSUFFICIENT_GAME_ITEMS: String = "insufficient_game_items"
+## The registered `idempotency_conflict` wire value.
+const IDEMPOTENCY_CONFLICT: String = "idempotency_conflict"
+## The registered `item_not_consumable` wire value.
+const ITEM_NOT_CONSUMABLE: String = "item_not_consumable"
 
 const _REGISTERED := {
 	UNAUTHORIZED: true,
@@ -384,6 +434,7 @@ const _REGISTERED := {
 	RESOURCE_NOT_FOUND: true,
 	RESOURCE_ALREADY_EXISTS: true,
 	MEDIA_REJECTED: true,
+	MEDIA_TOO_LARGE: true,
 	INVALID_FORM_REQUEST: true,
 	MESSAGE_NOT_FOUND: true,
 	RATE_LIMITED: true,
@@ -464,6 +515,9 @@ const _REGISTERED := {
 	UNKNOWN_AVAILABILITY: true,
 	INVALID_STATUS_EMOJI: true,
 	STATUS_TEXT_TOO_LONG: true,
+	INVALID_EMOJI: true,
+	EMOJI_NOT_OWNED: true,
+	REACTION_LIMIT_REACHED: true,
 	BIO_TOO_LONG: true,
 	HEADLINE_TOO_LONG: true,
 	INVALID_VISIBILITY: true,
@@ -515,7 +569,6 @@ const _REGISTERED := {
 	REWARD_NOT_ELIGIBLE: true,
 	REWARD_ALREADY_CLAIMED: true,
 	REWARD_CLAIM_CONFLICT: true,
-	REFUND_IN_PROGRESS: true,
 	APP_IN_REVIEW: true,
 	EMAIL_REGISTERED_WITH_SSO: true,
 	EMAIL_REGISTERED_WITH_PASSWORD: true,
@@ -525,6 +578,7 @@ const _REGISTERED := {
 	LAST_SIGN_IN_METHOD: true,
 	JURISDICTION_REQUIRED: true,
 	JURISDICTION_INVALID: true,
+	JURISDICTION_MISMATCH: true,
 	AGE_ASSURANCE_UNAVAILABLE: true,
 	AGE_VERIFICATION_REQUIRED: true,
 	PARENTAL_CONSENT_REQUIRED: true,
@@ -545,6 +599,7 @@ const _REGISTERED := {
 	EMAIL_SEND_FAILED: true,
 	STEAM_APP_NOT_FOUND: true,
 	INVALID_APP_NAME: true,
+	RELEASE_DAY_REQUIRED: true,
 	CLIENT_CLOSED_REQUEST: true,
 	SESSION_NOT_FOUND: true,
 	SESSION_FULL: true,
@@ -555,6 +610,26 @@ const _REGISTERED := {
 	SESSION_UPDATE_REFUSED: true,
 	GAME_ACCESS_REQUIRED: true,
 	RELAY_UNAVAILABLE: true,
+	INVALID_JOIN_POLICY: true,
+	COMMUNITY_INVITE_ONLY: true,
+	OFFICIAL_COMMUNITY_MUST_STAY_PUBLIC: true,
+	COMMUNITY_OPEN: true,
+	ALREADY_COMMUNITY_MEMBER: true,
+	JOIN_REQUEST_PENDING: true,
+	APP_NOT_PUBLISHED: true,
+	APP_NOT_APPROVED: true,
+	OFFICIAL_NAME_RESERVED: true,
+	INVALID_CHANNEL_AUDIENCE: true,
+	STUDIO_OWNER_CHANGED: true,
+	OWNER_NOT_ELIGIBLE: true,
+	INVALID_REASON: true,
+	LAST_SUPER_ADMIN: true,
+	ADMIN_STUDIO_INVITES_DISABLED: true,
+	UPLOAD_MISSING: true,
+	UPLOAD_CONTENT_TYPE_MISMATCH: true,
+	INSUFFICIENT_GAME_ITEMS: true,
+	IDEMPOTENCY_CONFLICT: true,
+	ITEM_NOT_CONSUMABLE: true,
 }
 
 ## Whether this binding was compiled knowing the value. Never a parse gate.

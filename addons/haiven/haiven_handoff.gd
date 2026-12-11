@@ -12,12 +12,21 @@ signal failed(error: String)
 
 const Protocol := preload("haiven_protocol.gd")
 const HttpTransport := preload("haiven_http_transport.gd")
+const Config := preload("haiven_config.gd")
+const Guidance := preload("haiven_guidance_lookup.gd")
+const SdkErrorCode := preload("haiven_sdk_error_code.gd")
+const RestError := preload("haiven_rest_error.gd")
 const DEFAULT_TRANSACTION_LIFETIME_MSEC := 15 * 60 * 1000
 const PKCE_BYTES := 32
 const FORM_CONTENT_TYPE := "Content-Type: application/x-www-form-urlencoded"
 const END_EXPIRED := "expired"
 const END_REST_401 := "rest_401"
 const END_WS_EXPIRED := "ws_expired"
+## A `1008 credential_revoked` close: the player or an operator revoked it.
+const END_CREDENTIAL_REVOKED := "credential_revoked"
+## A handshake refused with `1008 unauthorized`, including the fresh-socket
+## retry after a refused same-socket re-auth.
+const END_CREDENTIAL_REFUSED := "credential_refused"
 
 var _entry_url: String
 var _exchange_url: String
@@ -33,6 +42,28 @@ var _now: Callable
 var _random_bytes: Callable
 var _transactions: Dictionary = {}
 var _configuration_error := ""
+var _environment := ""
+
+# The SDK error code for each failure this coordinator reports. A failure not
+# listed here is an internal fault no configuration or player action explains,
+# and gets the `unknown-code` guidance. A callback for another redirect did reach
+# the game, but not for the sign-in it started: like the JS reference binding, it
+# gets the same answer as an unknown state, so the caller starts a new one.
+const _ERROR_CODES := {
+	"invalid_entry_url": SdkErrorCode.CONFIG_INVALID_BASE_URL,
+	"invalid_exchange_url": SdkErrorCode.CONFIG_INVALID_BASE_URL,
+	"missing_integration_id": SdkErrorCode.CONFIG_MISSING_INTEGRATION_ID,
+	"callback_target_mismatch": SdkErrorCode.STATE_MISMATCH,
+	"missing_state": SdkErrorCode.STATE_MISMATCH,
+	"unknown_or_consumed_state": SdkErrorCode.STATE_MISMATCH,
+	"expired_transaction": SdkErrorCode.LOGIN_TIMEOUT,
+	"callback_error:access_denied": SdkErrorCode.LOGIN_CANCELLED,
+	"exchange_timeout": SdkErrorCode.TRANSPORT_UNREACHABLE,
+	"exchange_http_0": SdkErrorCode.TRANSPORT_UNREACHABLE,
+	"invalid_credential": SdkErrorCode.INVALID_CREDENTIAL,
+	"forbidden_refresh_credential": SdkErrorCode.INVALID_CREDENTIAL,
+	"integer_precision_exceeded": SdkErrorCode.INVALID_CREDENTIAL,
+}
 
 
 ## Required options are `entry_url`, `exchange_url`, `integration_id`, and
@@ -41,6 +72,19 @@ var _configuration_error := ""
 ## [method OS.shell_open] and an engine [HTTPRequest], respectively. That
 ## request has [HaivenHttpTransport]'s bounds: a finite timeout, a body cap, and
 ## no redirects.
+## [br][br]
+## Without `entry_url` and `exchange_url`, the options are a game
+## configuration instead, read by [HaivenConfig]: `environment`,
+## `integration_id`, `redirect_uri` (or `redirect_url`) and `api_base_url`.
+## The environment preset derives both URLs, and the redirect defaults to
+## [constant HaivenConfig.DEFAULT_REDIRECT_URI]. A configuration [HaivenConfig]
+## refuses fails every call with its SDK code. `environment` also picks the
+## docs origin of each failure's guidance.
+## [br][br]
+## Every failure result is `{ok: false, error, error_code, guidance}`. `error`
+## is unchanged; `error_code` is a [HaivenSdkErrorCode] value, or the server's
+## REST code when it refused the exchange with one, and is empty for an
+## internal fault; `guidance` is a [HaivenErrorGuidance].
 func _init(
 	options: Dictionary,
 	tokens: RefCounted,
@@ -49,10 +93,23 @@ func _init(
 	now: Callable = Callable(),
 	random_bytes: Callable = Callable(),
 ) -> void:
-	_entry_url = String(options.get("entry_url", ""))
-	_exchange_url = String(options.get("exchange_url", ""))
-	_integration_id = String(options.get("integration_id", ""))
-	_redirect_url = String(options.get("redirect_url", ""))
+	_environment = String(options.get("environment", ""))
+	var config: Config = null
+	if not options.has("entry_url") and not options.has("exchange_url"):
+		var configured := options.duplicate()
+		if not configured.has("redirect_uri"):
+			configured["redirect_uri"] = options.get("redirect_url", "")
+		config = Config.new(configured)
+		_environment = config.environment
+		_entry_url = config.sign_in_url
+		_exchange_url = config.exchange_url
+		_integration_id = config.integration_id
+		_redirect_url = config.redirect_uri
+	else:
+		_entry_url = String(options.get("entry_url", ""))
+		_exchange_url = String(options.get("exchange_url", ""))
+		_integration_id = String(options.get("integration_id", ""))
+		_redirect_url = String(options.get("redirect_url", ""))
 	_instructions_id = String(options.get("instructions_id", ""))
 	_screen_hint = String(options.get("screen_hint", ""))
 	_transaction_lifetime_msec = int(options.get(
@@ -63,7 +120,9 @@ func _init(
 	_exchange = exchange if exchange.is_valid() else _http_exchange
 	_now = now if now.is_valid() else _system_now
 	_random_bytes = random_bytes if random_bytes.is_valid() else _secure_random_bytes
-	_configuration_error = _validate_configuration()
+	_configuration_error = (
+		config.error_code if config != null and not config.is_valid() else _validate_configuration()
+	)
 
 
 ## Starts a one-use transaction, launches the first-party login page, and
@@ -145,10 +204,12 @@ func resume() -> Dictionary:
 	return {"ok": true, "credential": credential}
 
 
-## Clears a bearer ended by metadata expiry, REST 401, or auth.expired and
-## starts a fresh handoff. Game credentials never use the web refresh route.
+## Clears a bearer ended by metadata expiry, REST 401, auth.expired, a
+## `1008 credential_revoked` close, or a handshake refused with
+## `1008 unauthorized`, and starts a fresh handoff. Game credentials never use
+## the web refresh route.
 func restart_login(reason: String) -> Dictionary:
-	if reason not in [END_EXPIRED, END_REST_401, END_WS_EXPIRED]:
+	if reason not in [END_EXPIRED, END_REST_401, END_WS_EXPIRED, END_CREDENTIAL_REVOKED, END_CREDENTIAL_REFUSED]:
 		return _failure("invalid_credential_end_reason")
 	_tokens.call("clear")
 	return begin_login()
@@ -201,7 +262,7 @@ func complete(callback_url: String) -> Dictionary:
 	)
 	var parsed := _parse_exchange_response(response)
 	if not parsed.get("ok", false):
-		return _failure(String(parsed.get("error", "exchange_failed")))
+		return _failure(String(parsed.get("error", "exchange_failed")), parsed.get("refusal"))
 
 	var credential: Dictionary = parsed["credential"]
 	_tokens.call("write", credential["access_token"], credential["expires_at_msec"])
@@ -256,7 +317,14 @@ func _parse_exchange_response(response: Dictionary) -> Dictionary:
 		var status := int(response.get("status", 0))
 		return {"ok": false, "error": "exchange_http_%d" % (0 if status >= 200 and status < 300 else status)}
 	if int(response.get("status", 0)) < 200 or int(response.get("status", 0)) >= 300:
-		return {"ok": false, "error": "exchange_http_%d" % int(response.get("status", 0))}
+		var status := int(response.get("status", 0))
+		return {
+			"ok": false,
+			"error": "exchange_http_%d" % status,
+			# Read for guidance only: its code and reason, never its message.
+			"refusal": RestError.new(status, String(response.get("body", "")), "", null, _environment)
+			if status > 0 else null,
+		}
 	var text := String(response.get("body", ""))
 	var value: Variant = JSON.parse_string(text)
 	if not value is Dictionary:
@@ -436,9 +504,14 @@ func _is_secure_web_target(url: Dictionary) -> bool:
 	return url["scheme"] == "http" and url["host"] in ["127.0.0.1", "localhost", "[::1]"]
 
 
-func _failure(error: String) -> Dictionary:
+func _failure(error: String, refusal: Variant = null) -> Dictionary:
 	failed.emit(error)
-	return {"ok": false, "error": error}
+	var error_code: String = _ERROR_CODES.get(error, error if SdkErrorCode.is_recognised(error) else "")
+	var guidance: RefCounted = Guidance.lookup(Guidance.SURFACE_SDK, error_code, "", _environment)
+	if refusal is RestError:
+		error_code = (refusal as RestError).code
+		guidance = (refusal as RestError).guidance
+	return {"ok": false, "error": error, "error_code": error_code, "guidance": guidance}
 
 
 func _base64_url(value: PackedByteArray) -> String:

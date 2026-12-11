@@ -4,8 +4,8 @@
 # sends the browser there. This answers one GET on /haiven/callback with a static page
 # that echoes nothing from the request, then stops. Any other path (a favicon
 # probe, say) gets a 404 and the wait goes on. Nothing about a request is
-# logged. The Godot addon has no listener of its own, so this one lives in the
-# demo.
+# logged. The Godot addon's HaivenLoopbackReceiver binds the registered port;
+# this one binds an ephemeral port, so it lives in the demo.
 #
 # TCPServer, like WebSocketPeer, only moves when polled: HaivenDemo calls poll()
 # from _process.

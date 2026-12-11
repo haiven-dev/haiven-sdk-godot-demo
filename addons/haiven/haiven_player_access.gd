@@ -5,10 +5,11 @@ extends RefCounted
 const FOUNDER_STATUS := "founder"
 
 
-## Reads whether the signed-in player may launch a game. The generated transport's
-## null success and HaivenRestError values pass through unchanged.
-static func game(api: RefCounted, game_id: int) -> Variant:
-	return await api.get_games_game_id_access(game_id)
+## Reads whether the signed-in player may launch the game that [param api]'s
+## environment id names. The generated transport's null success and
+## HaivenRestError values pass through unchanged.
+static func game(api: RefCounted) -> Variant:
+	return await api.get_games_access()
 
 
 ## Finds an exact open status code without rejecting codes minted after this SDK.

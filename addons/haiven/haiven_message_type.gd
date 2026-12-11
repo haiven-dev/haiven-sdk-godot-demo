@@ -40,6 +40,8 @@ const CHAT_MESSAGE_UPDATED: String = "chat.message.updated"
 const CHAT_MESSAGE_DELETED: String = "chat.message.deleted"
 ## The registered `chat.message.moderated` wire value.
 const CHAT_MESSAGE_MODERATED: String = "chat.message.moderated"
+## The registered `chat.message.reaction` wire value.
+const CHAT_MESSAGE_REACTION: String = "chat.message.reaction"
 ## The registered `chat.dm.new` wire value.
 const CHAT_DM_NEW: String = "chat.dm.new"
 ## The registered `chat.dm.left` wire value.
@@ -58,6 +60,8 @@ const CHAT_CHANNEL: String = "chat.channel"
 const CHAT_CHANNEL_UPDATED: String = "chat.channel.updated"
 ## The registered `chat.channel.deleted` wire value.
 const CHAT_CHANNEL_DELETED: String = "chat.channel.deleted"
+## The registered `chat.channel.removed` wire value.
+const CHAT_CHANNEL_REMOVED: String = "chat.channel.removed"
 ## The registered `notifications.update` wire value.
 const NOTIFICATIONS_UPDATE: String = "notifications.update"
 ## The registered `notifications.read` wire value.
@@ -127,6 +131,7 @@ const _REGISTERED := {
 	CHAT_MESSAGE_UPDATED: true,
 	CHAT_MESSAGE_DELETED: true,
 	CHAT_MESSAGE_MODERATED: true,
+	CHAT_MESSAGE_REACTION: true,
 	CHAT_DM_NEW: true,
 	CHAT_DM_LEFT: true,
 	CHAT_COMMUNITY_UPDATED: true,
@@ -136,6 +141,7 @@ const _REGISTERED := {
 	CHAT_CHANNEL: true,
 	CHAT_CHANNEL_UPDATED: true,
 	CHAT_CHANNEL_DELETED: true,
+	CHAT_CHANNEL_REMOVED: true,
 	NOTIFICATIONS_UPDATE: true,
 	NOTIFICATIONS_READ: true,
 	NOTIFICATIONS_GET: true,

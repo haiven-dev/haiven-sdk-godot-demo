@@ -13,13 +13,28 @@
 class_name HaivenRestApi
 extends RefCounted
 
+const _RestError := preload("haiven_rest_error.gd")
+
 var _request: Callable
 var _url: Callable
+var _environment_id: String
 
 
-func _init(request: Callable, url: Callable = Callable()) -> void:
+## [param environment_id] is the environment id from Studio. The operations on a
+## game's own routes, such as [method post_games_sessions], read the game from it.
+func _init(request: Callable, url: Callable = Callable(), environment_id: String = "") -> void:
 	_request = request
 	_url = url
+	_environment_id = environment_id
+
+
+func _app_id() -> String:
+	var found := RegEx.create_from_string("^([1-9][0-9]{5,15})-[0-9a-hjkmnp-tv-z]{12}\\z").search(_environment_id)
+	return "" if found == null else found.get_string(1)
+
+
+func _environment_id_required() -> Variant:
+	return _RestError.new(0, null, "This operation needs the environment id from Studio, such as 100427-k3f9x2m7q4wd. Configure the client with it.", false)
 
 
 static func _build_path(template: String, path_values: Array, query_values: Array) -> String:
@@ -61,17 +76,8 @@ func get_announcements(category: Variant = null, limit: Variant = null, offset: 
 	return await _request.call("GET", _build_path("/announcements", [], [["category", category], ["limit", limit], ["offset", offset]]), null, "")
 
 
-## POST /announcements/last-read/{announcement_id} -- Mark announcements read
-## Moves the caller's read position up to a published announcement, normally the newest one they were shown, so it and everything older stop counting as unread. The position never moves back: naming an older post changes nothing. Answers 404 for a post that does not exist or is not published.
-## Tags: announcements.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
-## Resolves to null: the operation answers without a body.
-func post_announcements_last_read_announcement_id(announcement_id: String) -> Variant:
-	return await _request.call("POST", _build_path("/announcements/last-read/{announcement_id}", [["announcement_id", announcement_id]], []), null, "")
-
-
 ## GET /announcements/unread -- Unread announcement count
-## How many announcements were published after the caller's read position, for a badge. Before a user has read any, posts published before they signed up do not count.
+## How many announcements published since the caller signed up they have not opened, for a badge.
 ## Tags: announcements.
 ## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded UnreadCount body.
@@ -79,13 +85,31 @@ func get_announcements_unread() -> Variant:
 	return await _request.call("GET", _build_path("/announcements/unread", [], []), null, "")
 
 
+## GET /announcements/{announcement_id} -- Announcement
+## One published announcement, for a page or a shared link. Answers 404 for a draft, a post scheduled for later or an unknown id. Viewing it does not mark it read.
+## Tags: announcements.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
+## Resolves to the decoded Announcement body.
+func get_announcements_announcement_id(announcement_id: String) -> Variant:
+	return await _request.call("GET", _build_path("/announcements/{announcement_id}", [["announcement_id", announcement_id]], []), null, "")
+
+
+## POST /announcements/{announcement_id}/read -- Mark an announcement read
+## Records that the caller opened a published announcement, so it stops counting as unread. Other posts are not affected. Marking a post read again changes nothing. Answers 404 for a draft, a post scheduled for later or an unknown id.
+## Tags: announcements.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func post_announcements_announcement_id_read(announcement_id: String) -> Variant:
+	return await _request.call("POST", _build_path("/announcements/{announcement_id}/read", [["announcement_id", announcement_id]], []), null, "")
+
+
 ## GET /apps -- Browse and search the store
-## The store catalog: published apps, filtered and sorted. Every filter is optional; `tag` may repeat and matches apps carrying every tag given. `sort` defaults to `relevance` with `q` and `new` without. Public.
+## The store catalog: published apps, filtered and sorted. Every filter is optional; `tag` may repeat and matches apps carrying every tag given. `released` is whether the game is out: a `day` release that has passed. `sort` defaults to `relevance` with `q` and `new` without; `new` is newest to go live first. Public.
 ## Tags: store.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded AppPage body.
-func get_apps(q: Variant = null, tag: Variant = null, platform: Variant = null, early_access: Variant = null, sort: Variant = null, limit: Variant = null, offset: Variant = null) -> Variant:
-	return await _request.call("GET", _build_path("/apps", [], [["q", q], ["tag", tag], ["platform", platform], ["earlyAccess", early_access], ["sort", sort], ["limit", limit], ["offset", offset]]), null, "")
+func get_apps(q: Variant = null, tag: Variant = null, platform: Variant = null, early_access: Variant = null, sort: Variant = null, limit: Variant = null, offset: Variant = null, released: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/apps", [], [["q", q], ["tag", tag], ["platform", platform], ["earlyAccess", early_access], ["released", released], ["sort", sort], ["limit", limit], ["offset", offset]]), null, "")
 
 
 ## GET /apps/tags -- Get all tags in the database
@@ -98,12 +122,39 @@ func get_apps_tags() -> Variant:
 
 
 ## GET /apps/{app_id} -- An app's store page
-## An app's store page, by its UUID. Public. A published or archived app's page, or an unlisted one's: an app that is not yet published is in no list, shelf or search, but its page opens for anyone with its URL, and says unlisted: true. A rejected app has no page.
+## An app's store page, by its UUID. Public. Published and archived apps have pages. A draft app has a page only while its UUID is operator-allowlisted; it remains absent from lists, shelves and search. A rejected app has no page. A signed-in caller also learns whether it is on their wishlist and whether they follow it. The read counts as a page view.
 ## Tags: store.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 404 no app with a page has this id: resource_not_found. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 a bearer was sent and refused: unauthorized. 403 the bearer is a game credential or the account is consent-locked: forbidden. 404 no app with a page has this id: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded StoreApp body.
-func get_apps_app_id(app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/apps/{app_id}", [["app_id", app_id]], []), null, "")
+func get_apps_app_id(app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/apps/{app_id}", [["app_id", app_id_value]], []), null, "")
+
+
+## GET /apps/{app_id}/communities -- Store page community snapshot
+## Returns the live communities about a published game for its store page: the official community first, then players' communities by member count. Any app that is not published is a 404.
+## Tags: app.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_app_id, invalid_limit. 404 Not Found: resource_not_found. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error.
+## Resolves to the decoded AppCommunitiesResponse body.
+func get_apps_app_id_communities(app_id_value: String, limit: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/apps/{app_id}/communities", [["app_id", app_id_value]], [["limit", limit]]), null, "")
+
+
+## PUT /apps/{app_id}/follow -- Follow a game
+## Follows the app for its news. Answers 204 whether or not the caller already followed it.
+## Tags: store.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 404 no published or archived app has this id: resource_not_found. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func put_apps_app_id_follow(app_id_value: String) -> Variant:
+	return await _request.call("PUT", _build_path("/apps/{app_id}/follow", [["app_id", app_id_value]], []), null, "")
+
+
+## DELETE /apps/{app_id}/follow -- Unfollow a game
+## Stops following the app. Answers 204 whether or not the caller followed it.
+## Tags: store.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func delete_apps_app_id_follow(app_id_value: String) -> Variant:
+	return await _request.call("DELETE", _build_path("/apps/{app_id}/follow", [["app_id", app_id_value]], []), null, "")
 
 
 ## POST /apps/{app_id}/report -- Report App
@@ -111,8 +162,26 @@ func get_apps_app_id(app_id: String) -> Variant:
 ## Tags: apps.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_app_id, failed_to_decode_json, report_reason_invalid, report_limit_reached. 401 Unauthorized: unauthorized. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func post_apps_app_id_report(app_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/apps/{app_id}/report", [["app_id", app_id]], []), body, "application/json")
+func post_apps_app_id_report(app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/apps/{app_id}/report", [["app_id", app_id_value]], []), body, "application/json")
+
+
+## PUT /apps/{app_id}/wishlist -- Put a game on my wishlist
+## Adds the app to the caller's wishlist. Answers 204 whether or not it was already there.
+## Tags: store.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 404 no published or archived app has this id: resource_not_found. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func put_apps_app_id_wishlist(app_id_value: String) -> Variant:
+	return await _request.call("PUT", _build_path("/apps/{app_id}/wishlist", [["app_id", app_id_value]], []), null, "")
+
+
+## DELETE /apps/{app_id}/wishlist -- Take a game off my wishlist
+## Removes the app from the caller's wishlist. Answers 204 whether or not it was there.
+## Tags: store.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func delete_apps_app_id_wishlist(app_id_value: String) -> Variant:
+	return await _request.call("DELETE", _build_path("/apps/{app_id}/wishlist", [["app_id", app_id_value]], []), null, "")
 
 
 ## GET /auth/callback -- Complete Cognito SSO federation
@@ -170,7 +239,7 @@ func get_auth_handoff_config(integration_id: String, completion: Variant = null,
 
 
 ## GET /auth/handoff/credential -- Read the current handoff credential
-## Returns the bearer a game receives for the configured integration: the caller's own access token and its expiry, or, where the deployment opts in, a new revocable game credential. It never returns a refresh credential.
+## Returns the bearer a game receives for the configured integration: the caller's own access token and its expiry, or, where the deployment opts in, a new revocable game credential. A game credential is durable, with no fixed expiry, so its expiresAt is null; a web bearer has one. Clients must accept both. It never returns a refresh credential.
 ## Tags: auth.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 503 Service Unavailable: internal_error.
 ## Resolves to the decoded HandoffCredential body.
@@ -197,7 +266,7 @@ func post_auth_login(body: Variant) -> Variant:
 
 
 ## POST /auth/logout -- Logout user
-## Ends the single session the presented refresh token belongs to. Other sessions the user has open are left signed in; use the session endpoints to see or end those.
+## Ends the single session the presented refresh token belongs to, and signs the account out of every game it has connected so far, whichever browser approved it. Other browser sessions the user has open are left signed in; use the session endpoints to see or end those.
 ## Tags: auth.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 500 Internal Server Error: internal_error, logout_failed.
 ## Resolves to null: the operation answers without a body.
@@ -217,7 +286,7 @@ func post_auth_refresh(body: Variant = null) -> Variant:
 ## POST /auth/signup -- Create a new account
 ## Creates the account for an email already verified via validate-email/confirm
 ## Tags: auth.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, email_required, email_invalid, password_required, password_invalid, username_invalid, date_of_birth_required, date_of_birth_invalid, jurisdiction_required, jurisdiction_invalid. 403 Forbidden: forbidden. 409 Conflict: email_exists, user_exists, email_registered_with_sso, email_registered_with_password, identity_already_linked. 500 Internal Server Error: internal_error, user_creation_failed. 503 Age assurance (k-ID) unavailable: age_assurance_unavailable.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, email_required, email_invalid, password_required, password_invalid, username_invalid, date_of_birth_required, date_of_birth_invalid, jurisdiction_required, jurisdiction_invalid. 403 Forbidden: forbidden. 409 Conflict: email_exists, user_exists, email_registered_with_sso, email_registered_with_password, identity_already_linked, jurisdiction_mismatch. 500 Internal Server Error: internal_error, user_creation_failed. 503 Age assurance (k-ID) unavailable: age_assurance_unavailable.
 ## Resolves to the decoded SignupResponse body.
 func post_auth_signup(body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/auth/signup", [], []), body, "application/json")
@@ -260,7 +329,7 @@ func get_auth_sso_continue_url() -> String:
 
 
 ## POST /auth/sso/result -- Redeem an SSO sign-in's outcome
-## The completion page calls this with the code the callback put in its URL and the verifier whose S256 hash started the sign-in. A code is redeemed once, within 5 minutes; an unknown, used or expired code, or the wrong verifier, answers federation_state_invalid. A failed sign-in answers with the error the callback hit: the same status, code and request id. Otherwise it answers how the sign-in ended, and for a signup or link_required outcome the continuation token for the next step.
+## The client calls this with the code the callback put in its URL and the verifier whose S256 hash started the sign-in. A code is redeemed once, within 5 minutes; an unknown, used or expired code, or the wrong verifier, answers federation_state_invalid. A failed sign-in answers with the error the callback hit: the same status, code and request id. Otherwise it answers how the sign-in ended, for a signup or link_required outcome the continuation token for the next step, and for a signed_in outcome the tokens, in the body and the refresh cookie as POST /auth/login answers them.
 ## Tags: auth.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, federation_state_invalid, federation_provider_invalid. 401 Unauthorized: federation_exchange_failed, unauthorized. 409 Conflict: email_registered_with_password, email_registered_with_sso, identity_already_linked, provider_already_linked. 500 Internal Server Error: internal_error. 503 Service Unavailable: federation_unavailable, auth_unavailable.
 ## Resolves to the decoded FederatedResultResponse body.
@@ -269,12 +338,12 @@ func post_auth_sso_result(body: Variant) -> Variant:
 
 
 ## GET /auth/sso/{provider} -- Begin Cognito SSO federation
-## Redirects to Cognito's hosted authorize endpoint for the named provider (google or apple), sending the browser straight to that provider. code_challenge is the S256 hash of a secret the client keeps: only the client presenting that secret can redeem the sign-in's outcome at POST /auth/sso/result. With prompt=select_account, and where Cognito's sign-out is configured, the browser first goes through Cognito's /logout to clear Cognito's own session, which returns it to GET /auth/sso/continue. Answers federation_unavailable when SSO is not configured for this environment.
+## Redirects to Cognito's hosted authorize endpoint for the named provider (google or apple), sending the browser straight to that provider. code_challenge is the S256 hash of a secret the client keeps: only the client presenting that secret can redeem the sign-in's outcome at POST /auth/sso/result. With prompt=select_account, and where Cognito's sign-out is configured, the browser first goes through Cognito's /logout to clear Cognito's own session, which returns it to GET /auth/sso/continue. Answers federation_unavailable when SSO is not configured for this environment. client=mobile and client=desktop return to the HTTPS mobile completion page (FEDERATION_MOBILE_COMPLETION_URL) instead of the web one; for desktop the page is given client=desktop, and client_state when sent, alongside the code, on success and failure alike. client_state is only accepted with client=desktop.
 ## Tags: auth.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, unsupported_pkce, federation_provider_invalid. 503 Service Unavailable: federation_unavailable.
 ## A browser navigation: open the returned absolute URL rather than requesting it.
-func get_auth_sso_provider_url(provider: String, code_challenge: String, code_challenge_method: String, prompt: Variant = null) -> String:
-	return _url.call(_build_path("/auth/sso/{provider}", [["provider", provider]], [["code_challenge", code_challenge], ["code_challenge_method", code_challenge_method], ["prompt", prompt]]))
+func get_auth_sso_provider_url(provider: String, code_challenge: String, code_challenge_method: String, prompt: Variant = null, client: Variant = null, client_state: Variant = null) -> String:
+	return _url.call(_build_path("/auth/sso/{provider}", [["provider", provider]], [["code_challenge", code_challenge], ["code_challenge_method", code_challenge_method], ["prompt", prompt], ["client", client], ["client_state", client_state]]))
 
 
 ## GET /avatar-frames -- Avatar frame catalog
@@ -305,9 +374,9 @@ func post_chat_channels_channel_id_last_read_message_id(channel_id: String, mess
 
 
 ## GET /chat/channels/{channel_id}/messages -- Get channel messages
-## Returns a paginated list of messages for the requested channel. **NOTE:** If a parentMessageId is not provided this will only return top level messages.
+## Returns a paginated list of messages for the requested channel. **NOTE:** If a parentMessageId is not provided this will only return top level messages. A game credential reads only a session channel of its own app, and a child in that session also needs the age permission for the session's visibility, as on the socket.
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_channel_id, invalid_before_message_id, invalid_parent_message_id, invalid_limit. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, not_channel_member. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_channel_id, invalid_before_message_id, invalid_parent_message_id, invalid_limit. 401 Unauthorized: unauthorized. 403 not_channel_member, or forbidden for a child in a game session without the age permission: forbidden, not_channel_member. 500 Internal Server Error: internal_error. 503 auth_unavailable: a child's age permission could not be checked: auth_unavailable.
 ## Resolves to the decoded FetchMessagesResponse body.
 func get_chat_channels_channel_id_messages(channel_id: String, before_message_id: Variant = null, parent_message_id: Variant = null, limit: Variant = null, after_message_id: Variant = null) -> Variant:
 	return await _request.call("GET", _build_path("/chat/channels/{channel_id}/messages", [["channel_id", channel_id]], [["beforeMessageId", before_message_id], ["afterMessageId", after_message_id], ["parentMessageId", parent_message_id], ["limit", limit]]), null, "")
@@ -323,21 +392,21 @@ func get_chat_communities() -> Variant:
 
 
 ## POST /chat/communities -- Create new chat community
-## Creates and returns a new chat community
+## Creates and returns a new chat community owned by the caller. Visibility is required; a public community is open unless joinPolicy says invite_only, and private with open is 400. With `appId` it is a player's community about that game, which must be published, and its name cannot contain "official".
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_name. 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_name, invalid_visibility, invalid_join_policy, app_not_published, official_name_reserved. 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded CommunityResponse body.
 func post_chat_communities(body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/chat/communities", [], []), body, "application/json")
 
 
 ## GET /chat/communities/discovery -- Community Discovery
-## Used to discover public accessible communities. The official community of a game that is not yet published is unlisted, like the game: it is joinable by id but left out here.
+## Used to discover public accessible communities. The official community of a game that is not yet published is unlisted, like the game: it is joinable by id but left out here. A private community is never listed; an invite-only one is listed with joinPolicy invite_only and cannot be previewed or joined from here.
 ## Tags: chat.
 ## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded PublicCommunitiesListResponse[] body.
-func get_chat_communities_discovery(before_community_id: Variant = null, limit: Variant = null) -> Variant:
-	return await _request.call("GET", _build_path("/chat/communities/discovery", [], [["beforeCommunityId", before_community_id], ["limit", limit]]), null, "")
+func get_chat_communities_discovery(before_community_id: Variant = null, limit: Variant = null, query: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/chat/communities/discovery", [], [["query", query], ["beforeCommunityId", before_community_id], ["limit", limit]]), null, "")
 
 
 ## POST /chat/communities/discovery/{community_id}/end-preview -- Community Discovery End Preview
@@ -350,9 +419,9 @@ func post_chat_communities_discovery_community_id_end_preview(community_id: Stri
 
 
 ## POST /chat/communities/discovery/{community_id}/preview -- Community Discovery Preview
-## Used to preview a public accessible community.
+## Used to preview a public, open community. An invite-only community is 403 and a private one is 404, the same as one that does not exist.
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_community_id. 401 Unauthorized: unauthorized. 403 The community is invite only: community_invite_only. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded CommunitiesListResponse body.
 func post_chat_communities_discovery_community_id_preview(community_id: String) -> Variant:
 	return await _request.call("POST", _build_path("/chat/communities/discovery/{community_id}/preview", [["community_id", community_id]], []), null, "")
@@ -368,9 +437,9 @@ func get_chat_communities_community_id(community_id: String) -> Variant:
 
 
 ## PATCH /chat/communities/{community_id} -- Update chat community
-## Updates and returns an existing chat community
+## Updates and returns an existing chat community. The name and `appId` take community.edit. Visibility and join policy are the owner's alone: anyone else gets 403. Private without a join policy makes the community invite only, and private with open is 400. A game's official community stays public and open (409). `appId` links a player's community to a published game and null unlinks it; it is refused on a studio's community and on a game's official community. A player's community linked to a game cannot have "official" in its name.
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_id, invalid_community_name. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_id, invalid_community_name, invalid_visibility, invalid_join_policy, invalid_app_id, app_not_published, official_name_reserved, bad_request. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 409 The community is a game's official community, which stays public and open: official_community_must_stay_public. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded CommunityResponse body.
 func patch_chat_communities_community_id(community_id: String, body: Variant) -> Variant:
 	return await _request.call("PATCH", _build_path("/chat/communities/{community_id}", [["community_id", community_id]], []), body, "application/json")
@@ -386,10 +455,10 @@ func delete_chat_communities_community_id(community_id: String) -> Variant:
 
 
 ## GET /chat/communities/{community_id}/channels -- Get community channels
-## Returns the channels for the given community
+## Returns the channels of the community the caller can see, each with canSend. A caller with community.manage_channels also gets each channel's audience.
 ## Tags: chat.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_community_id. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, not_community_member. 500 Internal Server Error: internal_error.
-## Resolves to the decoded ListCommunityChannelsRow[] body.
+## Resolves to the decoded ChannelResponse[] body.
 func get_chat_communities_community_id_channels(community_id: String) -> Variant:
 	return await _request.call("GET", _build_path("/chat/communities/{community_id}/channels", [["community_id", community_id]], []), null, "")
 
@@ -412,6 +481,15 @@ func patch_chat_communities_community_id_channels_channel_id(community_id: Strin
 	return await _request.call("PATCH", _build_path("/chat/communities/{community_id}/channels/{channel_id}", [["community_id", community_id], ["channel_id", channel_id]], []), body, "application/json")
 
 
+## PUT /chat/communities/{community_id}/channels/{channel_id}/audience -- Set who can see and post in a channel
+## Replaces the channel's view and send settings. Each is everyone, or listed: only the given roles and groups of the community, and the owner. The everyone role can't be listed. Needs community.manage_channels and sight of the channel; a manager who can't see it gets 404. Online members who gain or lose sight of the channel are sent chat.channel or chat.channel.removed.
+## Tags: chat.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_id, invalid_channel_id, invalid_channel_audience. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
+## Resolves to the decoded ChannelAudience body.
+func put_chat_communities_community_id_channels_channel_id_audience(community_id: String, channel_id: String, body: Variant) -> Variant:
+	return await _request.call("PUT", _build_path("/chat/communities/{community_id}/channels/{channel_id}/audience", [["community_id", community_id], ["channel_id", channel_id]], []), body, "application/json")
+
+
 ## GET /chat/communities/{community_id}/groups -- Get community groups
 ## Returns an array of groups for the community
 ## Tags: chat.
@@ -424,7 +502,7 @@ func get_chat_communities_community_id_groups(community_id: String) -> Variant:
 ## POST /chat/communities/{community_id}/groups -- Create community group
 ## Creates and returns a new group for the community
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_id, invalid_group_name. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_id, invalid_group_name, invalid_emoji. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, emoji_not_owned. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded GroupResponse body.
 func post_chat_communities_community_id_groups(community_id: String, body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/chat/communities/{community_id}/groups", [["community_id", community_id]], []), body, "application/json")
@@ -433,7 +511,7 @@ func post_chat_communities_community_id_groups(community_id: String, body: Varia
 ## PATCH /chat/communities/{community_id}/groups/{group_id} -- Update community group
 ## Updates and returns a group for the community
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_id, invalid_group_id, invalid_group_name. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_id, invalid_group_id, invalid_group_name, invalid_emoji. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, emoji_not_owned. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded GroupResponse body.
 func patch_chat_communities_community_id_groups_group_id(community_id: String, group_id: String, body: Variant) -> Variant:
 	return await _request.call("PATCH", _build_path("/chat/communities/{community_id}/groups/{group_id}", [["community_id", community_id], ["group_id", group_id]], []), body, "application/json")
@@ -487,7 +565,7 @@ func post_chat_communities_community_id_images(community_id: String, body: Varia
 ## POST /chat/communities/{community_id}/images/complete -- Mark community image complete
 ## Marks a community image as uploaded and promotes it once it has cleared review. Answers 202 while a verdict is pending and 422 when the image was rejected.
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_id. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 409 Conflict: resource_already_exists. 422 Unprocessable Entity: media_rejected. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, invalid_community_id. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 409 Conflict: upload_missing, upload_content_type_mismatch. 422 Unprocessable Entity: media_rejected. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded Scanning body.
 func post_chat_communities_community_id_images_complete(community_id: String, body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/chat/communities/{community_id}/images/complete", [["community_id", community_id]], []), body, "application/json")
@@ -521,12 +599,48 @@ func post_chat_communities_community_id_invites(community_id: String, body: Vari
 
 
 ## POST /chat/communities/{community_id}/join -- Join community
-## Adds calling user as a member to the community **NOTE:** This is will only work for public communities that allow all users to join
+## Adds calling user as a member to the community. Only a public, open community can be joined here; the others are joined through an invite.
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_community_id. 401 Unauthorized: unauthorized. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_community_id. 401 Unauthorized: unauthorized. 403 The community is invite only: community_invite_only. 404 The community does not exist, is archived, or is private: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
 func post_chat_communities_community_id_join(community_id: String) -> Variant:
 	return await _request.call("POST", _build_path("/chat/communities/{community_id}/join", [["community_id", community_id]], []), null, "")
+
+
+## GET /chat/communities/{community_id}/join-requests -- List community join requests
+## Returns a page of the community's pending join requests, oldest first, to its owner alone. Requesters the owner cannot interact with are left out. Pass the `nextCursor` from a response back as `afterRequestId` to get the following page; a null `nextCursor` is the end of the list.
+## Tags: chat.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_community_id, bad_request, invalid_limit. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Resolves to the decoded CommunityJoinRequestsPage body.
+func get_chat_communities_community_id_join_requests(community_id: String, after_request_id: Variant = null, limit: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/chat/communities/{community_id}/join-requests", [["community_id", community_id]], [["afterRequestId", after_request_id], ["limit", limit]]), null, "")
+
+
+## POST /chat/communities/{community_id}/join-requests -- Request to join community
+## Asks the owner of a public, invite-only community to let the caller in, and notifies them. An open community is joined instead (409), and a private one is 404, the same as one that does not exist. A player has one request per community. Asking again while it waits, or within 24 hours after the owner denied it, is 409 join_request_pending either way: the player is never told of a deny.
+## Tags: chat.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_community_id. 401 Unauthorized: unauthorized. 404 The community does not exist, is archived, or is private: resource_not_found. 409 The community is open, the caller is a member, or a request is pending: community_open, already_community_member, join_request_pending. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func post_chat_communities_community_id_join_requests(community_id: String) -> Variant:
+	return await _request.call("POST", _build_path("/chat/communities/{community_id}/join-requests", [["community_id", community_id]], []), null, "")
+
+
+## POST /chat/communities/{community_id}/join-requests/{request_id}/approve -- Approve community join request
+## Joins the requester to the community, as accepting an invite would. Only the owner may approve.
+## Tags: chat.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_community_id, bad_request. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 No pending request with this id in the community: request_not_found. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func post_chat_communities_community_id_join_requests_request_id_approve(community_id: String, request_id: String) -> Variant:
+	return await _request.call("POST", _build_path("/chat/communities/{community_id}/join-requests/{request_id}/approve", [["community_id", community_id], ["request_id", request_id]], []), null, "")
+
+
+## POST /chat/communities/{community_id}/join-requests/{request_id}/deny -- Deny community join request
+## Refuses the request without telling the requester, who may ask again 24 hours later. Only the owner may deny.
+## Tags: chat.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_community_id, bad_request. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 No pending request with this id in the community: request_not_found. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func post_chat_communities_community_id_join_requests_request_id_deny(community_id: String, request_id: String) -> Variant:
+	return await _request.call("POST", _build_path("/chat/communities/{community_id}/join-requests/{request_id}/deny", [["community_id", community_id], ["request_id", request_id]], []), null, "")
 
 
 ## GET /chat/communities/{community_id}/members -- Get community members
@@ -547,8 +661,17 @@ func delete_chat_communities_community_id_members_member_id(community_id: String
 	return await _request.call("DELETE", _build_path("/chat/communities/{community_id}/members/{member_id}", [["community_id", community_id], ["member_id", member_id]], []), null, "")
 
 
+## POST /chat/communities/{community_id}/report -- Report Community
+## Reports a community to Haiven, with the same reasons as a player or message. The caller can report the same community once per hour, and can't report one they own. **NOTE:** The community's owner is not notified.
+## Tags: chat.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func post_chat_communities_community_id_report(community_id: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/chat/communities/{community_id}/report", [["community_id", community_id]], []), body, "application/json")
+
+
 ## GET /chat/communities/{community_id}/stats -- Get community stats
-## Returns the community's activity summary: open reports, message rate and last activity. Restricted to callers holding community.view_insights, which is the owner unless a role has been granted it. messagesPerDay is the mean over the trailing seven days; lastActiveAt is null for a community with no visible messages.
+## Returns the community's activity summary: open reports, message rate and last activity. Restricted to callers holding community.view_insights, which is the owner unless a role has been granted it. messagesPerDay is the mean over the trailing seven days and previousMessagesPerDay the mean over the seven days before; lastActiveAt is null for a community with no visible messages.
 ## Tags: chat.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_community_id. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded CommunityStatsResponse body.
@@ -560,7 +683,7 @@ func get_chat_communities_community_id_stats(community_id: String) -> Variant:
 ## Returns a list of a users DMs **NOTE:** DMs with a blocked user are omitted, the friend carries a leftAt once they have left the dm, and a DM with someone no longer a friend is readOnly: its history is readable but sends are refused
 ## Tags: chat.
 ## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
-## Resolves to the decoded DM[] body.
+## Resolves to the decoded DMListing[] body.
 func get_chat_me() -> Variant:
 	return await _request.call("GET", _build_path("/chat/me", [], []), null, "")
 
@@ -586,7 +709,7 @@ func post_chat_me_user_id(user_id: String) -> Variant:
 ## POST /chat/messages -- Create message
 ## Creates and returns a new message
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, content_required, invalid_channel_id, invalid_parent_message_id. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, not_channel_member. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, content_required, invalid_channel_id, invalid_parent_message_id, invalid_emoji. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, not_channel_member, emoji_not_owned. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded MessageSubmission body.
 func post_chat_messages(body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/chat/messages", [], []), body, "application/json")
@@ -595,7 +718,7 @@ func post_chat_messages(body: Variant) -> Variant:
 ## PATCH /chat/messages -- Edit message
 ## Edits and returns a message
 ## Tags: chat.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, content_required, invalid_message_id. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, not_message_author. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, content_required, invalid_message_id, invalid_emoji. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, not_message_author, emoji_not_owned. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded MessageSubmission body.
 func patch_chat_messages(body: Variant) -> Variant:
 	return await _request.call("PATCH", _build_path("/chat/messages", [], []), body, "application/json")
@@ -610,8 +733,26 @@ func delete_chat_messages_message_id(message_id: String) -> Variant:
 	return await _request.call("DELETE", _build_path("/chat/messages/{message_id}", [["message_id", message_id]], []), null, "")
 
 
+## PUT /chat/messages/{message_id}/reactions/{emoji} -- Add my reaction to a message
+## Adds the caller's reaction with one emoji. The caller must be able to send in the message's channel. Adding the same reaction twice is not an error. A message holds up to 20 different emoji.
+## Tags: chat.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_message_id, invalid_emoji. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, not_channel_member, emoji_not_owned. 404 Not Found: message_not_found. 409 Conflict: reaction_limit_reached. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func put_chat_messages_message_id_reactions_emoji(message_id: String, emoji: String) -> Variant:
+	return await _request.call("PUT", _build_path("/chat/messages/{message_id}/reactions/{emoji}", [["message_id", message_id], ["emoji", emoji]], []), null, "")
+
+
+## DELETE /chat/messages/{message_id}/reactions/{emoji} -- Remove my reaction from a message
+## Removes the caller's reaction with one emoji. It succeeds whether or not the reaction existed.
+## Tags: chat.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_message_id, invalid_emoji. 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
+## Resolves to null: the operation answers without a body.
+func delete_chat_messages_message_id_reactions_emoji(message_id: String, emoji: String) -> Variant:
+	return await _request.call("DELETE", _build_path("/chat/messages/{message_id}/reactions/{emoji}", [["message_id", message_id], ["emoji", emoji]], []), null, "")
+
+
 ## POST /chat/messages/{message_id}/report -- Report Message
-## Reports a chat message to Haiven. The reported author and a snapshot of the message are resolved server-side, so only the reason and details are accepted from the caller. The caller must be a member of the message's channel and can report a given message only once. **NOTE:** The author of the reported message is not notified.
+## Reports a chat message to Haiven. The reported author and a snapshot of the message are resolved server-side, so only the reason and details are accepted from the caller. The caller must be a current member of the message's channel or, on a session channel, a former participant of that session reporting a message created during their participation. A game credential may report only a message in a session channel of its own app; any other message answers 403 message_not_accessible. A caller can report a given message only once. **NOTE:** The author of the reported message is not notified.
 ## Tags: chat.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: failed_to_decode_json, report_reason_invalid, report_self_forbidden, report_limit_reached. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, message_not_accessible. 404 Not Found: message_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
@@ -624,8 +765,12 @@ func post_chat_messages_message_id_report(message_id: String, body: Variant) -> 
 ## Tags: games.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to the decoded GameAccessResponse body.
-func get_games_game_id_access(game_id: int) -> Variant:
-	return await _request.call("GET", _build_path("/games/{game_id}/access", [["game_id", game_id]], []), null, "")
+## Resolves to a [HaivenRestError] with no status when this client has no environment id.
+func get_games_access() -> Variant:
+	var app_id := _app_id()
+	if app_id.is_empty():
+		return _environment_id_required()
+	return await _request.call("GET", _build_path("/games/{game_id}/access", [["game_id", app_id]], []), null, "")
 
 
 ## GET /games/{game_id}/sessions -- List sessions I can join
@@ -633,8 +778,12 @@ func get_games_game_id_access(game_id: int) -> Variant:
 ## Tags: sessions.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: session_not_found. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to the decoded SessionList body.
-func get_games_game_id_sessions(game_id: int, cursor: Variant = null, limit: Variant = null) -> Variant:
-	return await _request.call("GET", _build_path("/games/{game_id}/sessions", [["game_id", game_id]], [["cursor", cursor], ["limit", limit]]), null, "")
+## Resolves to a [HaivenRestError] with no status when this client has no environment id.
+func get_games_sessions(cursor: Variant = null, limit: Variant = null) -> Variant:
+	var app_id := _app_id()
+	if app_id.is_empty():
+		return _environment_id_required()
+	return await _request.call("GET", _build_path("/games/{game_id}/sessions", [["game_id", app_id]], [["cursor", cursor], ["limit", limit]]), null, "")
 
 
 ## POST /games/{game_id}/sessions -- Create a peer-to-peer session
@@ -642,8 +791,12 @@ func get_games_game_id_sessions(game_id: int, cursor: Variant = null, limit: Var
 ## Tags: sessions.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, age_verification_required, parental_consent_required, jurisdiction_prohibited, own_age_verification_required, child_lite_access_available, game_access_required. 404 Not Found: session_not_found. 409 Conflict: connection_not_bound, already_in_session. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable, relay_unavailable.
 ## Resolves to the decoded CreateResponse body.
-func post_games_game_id_sessions(game_id: int, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/games/{game_id}/sessions", [["game_id", game_id]], []), body, "application/json")
+## Resolves to a [HaivenRestError] with no status when this client has no environment id.
+func post_games_sessions(body: Variant) -> Variant:
+	var app_id := _app_id()
+	if app_id.is_empty():
+		return _environment_id_required()
+	return await _request.call("POST", _build_path("/games/{game_id}/sessions", [["game_id", app_id]], []), body, "application/json")
 
 
 ## GET /games/{game_id}/sessions/{session_id} -- Get a session's roster
@@ -651,8 +804,12 @@ func post_games_game_id_sessions(game_id: int, body: Variant) -> Variant:
 ## Tags: sessions.
 ## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: session_not_found. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to the decoded Roster body.
-func get_games_game_id_sessions_session_id(game_id: int, session_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/games/{game_id}/sessions/{session_id}", [["game_id", game_id], ["session_id", session_id]], []), null, "")
+## Resolves to a [HaivenRestError] with no status when this client has no environment id.
+func get_games_sessions_session_id(session_id: String) -> Variant:
+	var app_id := _app_id()
+	if app_id.is_empty():
+		return _environment_id_required()
+	return await _request.call("GET", _build_path("/games/{game_id}/sessions/{session_id}", [["game_id", app_id], ["session_id", session_id]], []), null, "")
 
 
 ## PATCH /games/{game_id}/sessions/{session_id} -- Update a session
@@ -660,8 +817,12 @@ func get_games_game_id_sessions_session_id(game_id: int, session_id: String) -> 
 ## Tags: sessions.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: session_not_found. 409 Conflict: session_update_refused. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to the decoded Roster body.
-func patch_games_game_id_sessions_session_id(game_id: int, session_id: String, body: Variant) -> Variant:
-	return await _request.call("PATCH", _build_path("/games/{game_id}/sessions/{session_id}", [["game_id", game_id], ["session_id", session_id]], []), body, "application/json")
+## Resolves to a [HaivenRestError] with no status when this client has no environment id.
+func patch_games_sessions_session_id(session_id: String, body: Variant) -> Variant:
+	var app_id := _app_id()
+	if app_id.is_empty():
+		return _environment_id_required()
+	return await _request.call("PATCH", _build_path("/games/{game_id}/sessions/{session_id}", [["game_id", app_id], ["session_id", session_id]], []), body, "application/json")
 
 
 ## POST /games/{game_id}/sessions/{session_id}/invites -- Invite a friend to a session
@@ -669,8 +830,12 @@ func patch_games_game_id_sessions_session_id(game_id: int, session_id: String, b
 ## Tags: sessions.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: session_not_found, resource_not_found. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to null: the operation answers without a body.
-func post_games_game_id_sessions_session_id_invites(game_id: int, session_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/games/{game_id}/sessions/{session_id}/invites", [["game_id", game_id], ["session_id", session_id]], []), body, "application/json")
+## Resolves to a [HaivenRestError] with no status when this client has no environment id.
+func post_games_sessions_session_id_invites(session_id: String, body: Variant) -> Variant:
+	var app_id := _app_id()
+	if app_id.is_empty():
+		return _environment_id_required()
+	return await _request.call("POST", _build_path("/games/{game_id}/sessions/{session_id}/invites", [["game_id", app_id], ["session_id", session_id]], []), body, "application/json")
 
 
 ## POST /games/{game_id}/sessions/{session_id}/members -- Join a peer-to-peer session
@@ -678,8 +843,12 @@ func post_games_game_id_sessions_session_id_invites(game_id: int, session_id: St
 ## Tags: sessions.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden, age_verification_required, parental_consent_required, jurisdiction_prohibited, own_age_verification_required, child_lite_access_available, kicked_from_session, game_access_required. 404 Not Found: session_not_found. 409 Conflict: connection_not_bound, already_in_session, session_locked, session_full. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to the decoded JoinResponse body.
-func post_games_game_id_sessions_session_id_members(game_id: int, session_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/games/{game_id}/sessions/{session_id}/members", [["game_id", game_id], ["session_id", session_id]], []), body, "application/json")
+## Resolves to a [HaivenRestError] with no status when this client has no environment id.
+func post_games_sessions_session_id_members(session_id: String, body: Variant) -> Variant:
+	var app_id := _app_id()
+	if app_id.is_empty():
+		return _environment_id_required()
+	return await _request.call("POST", _build_path("/games/{game_id}/sessions/{session_id}/members", [["game_id", app_id], ["session_id", session_id]], []), body, "application/json")
 
 
 ## DELETE /games/{game_id}/sessions/{session_id}/members/me -- Leave a session
@@ -687,8 +856,12 @@ func post_games_game_id_sessions_session_id_members(game_id: int, session_id: St
 ## Tags: sessions.
 ## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: session_not_found. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to null: the operation answers without a body.
-func delete_games_game_id_sessions_session_id_members_me(game_id: int, session_id: String) -> Variant:
-	return await _request.call("DELETE", _build_path("/games/{game_id}/sessions/{session_id}/members/me", [["game_id", game_id], ["session_id", session_id]], []), null, "")
+## Resolves to a [HaivenRestError] with no status when this client has no environment id.
+func delete_games_sessions_session_id_members_me(session_id: String) -> Variant:
+	var app_id := _app_id()
+	if app_id.is_empty():
+		return _environment_id_required()
+	return await _request.call("DELETE", _build_path("/games/{game_id}/sessions/{session_id}/members/me", [["game_id", app_id], ["session_id", session_id]], []), null, "")
 
 
 ## DELETE /games/{game_id}/sessions/{session_id}/members/{user_id} -- Kick a member
@@ -696,8 +869,12 @@ func delete_games_game_id_sessions_session_id_members_me(game_id: int, session_i
 ## Tags: sessions.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: session_not_found. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to null: the operation answers without a body.
-func delete_games_game_id_sessions_session_id_members_user_id(game_id: int, session_id: String, user_id: String) -> Variant:
-	return await _request.call("DELETE", _build_path("/games/{game_id}/sessions/{session_id}/members/{user_id}", [["game_id", game_id], ["session_id", session_id], ["user_id", user_id]], []), null, "")
+## Resolves to a [HaivenRestError] with no status when this client has no environment id.
+func delete_games_sessions_session_id_members_user_id(session_id: String, user_id: String) -> Variant:
+	var app_id := _app_id()
+	if app_id.is_empty():
+		return _environment_id_required()
+	return await _request.call("DELETE", _build_path("/games/{game_id}/sessions/{session_id}/members/{user_id}", [["game_id", app_id], ["session_id", session_id], ["user_id", user_id]], []), null, "")
 
 
 ## POST /hooks/kid -- k-ID webhook receiver
@@ -844,7 +1021,7 @@ func post_permissions_resource_id_roles(resource_id: String, scope: String, body
 
 
 ## PATCH /permissions/{resource_id}/roles/{role_id} -- Update a role
-## Updates the name and/or permissions of an existing role.
+## Updates the name, color, icon and/or permissions of an existing role. The everyone role takes only permissions, color and icon.
 ## Tags: permissions.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded Role body.
@@ -879,6 +1056,15 @@ func delete_permissions_resource_id_roles_role_id_members_user_id(resource_id: S
 	return await _request.call("DELETE", _build_path("/permissions/{resource_id}/roles/{role_id}/members/{user_id}", [["resource_id", resource_id], ["role_id", role_id], ["user_id", user_id]], [["scope", scope]]), null, "")
 
 
+## GET /public/offline/keys -- Get the offline snapshot keys
+## Returns the key set that verifies signed offline snapshots: a JWS with typ haiven-offline-keys+jwt, signed by a root key built into the SDK, over the public signing keys. keySet is null when both offline snapshots are off. Caches may keep the answer for an hour (Cache-Control: public, max-age=3600). The route takes no credential. 429 rate_limited carries Retry-After in seconds.
+## Tags: public.
+## Error codes (open: an unlisted code is still possible): 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error.
+## Resolves to the decoded KeysResponse body.
+func get_public_offline_keys() -> Variant:
+	return await _request.call("GET", _build_path("/public/offline/keys", [], []), null, "")
+
+
 ## GET /public/studios/{slug} -- Gets Public studio profile
 ## Returns a publice studio profile using the provided studio slug
 ## Tags: public.
@@ -907,7 +1093,7 @@ func post_sdk_analytics_events(body: Variant) -> Variant:
 
 
 ## POST /sdk/telemetry/errors -- Report an SDK error
-## Stores one bounded, retry-safe SDK error report. Stack traces and arbitrary metadata are not accepted. Message and annotated context are optional and should never contain secrets. Annotations identify their provenance as user or agent. A bearer token is optional; when present it must be valid and attributes the report to its account. A game credential is accepted for its own runtime.integrationId only; another one answers 403 forbidden.
+## Stores one bounded, retry-safe SDK error report. Stack traces and arbitrary metadata are not accepted. Message is optional. Each annotation requires provenance and context, and neither should contain secrets. Annotations identify their provenance as user or agent. A bearer token is optional; when present it must be valid and attributes the report to its account. A game credential is accepted for its own runtime.integrationId only; another one answers 403 forbidden.
 ## Tags: telemetry.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded ReportTelemetryErrorResponse body.
@@ -961,7 +1147,7 @@ func post_studios(body: Variant) -> Variant:
 ## GET /studios/apps/steam/import -- Get Steam data for Haiven app
 ## Get steam data by steam id parsed for Haiven use
 ## Tags: studio.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 404 Steam has no app with this id: resource_not_found. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: steam_id_required, bad_request. 404 Steam has no app with this id: steam_app_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded AppImport body.
 func get_studios_apps_steam_import(steam_id: int) -> Variant:
 	return await _request.call("GET", _build_path("/studios/apps/steam/import", [], [["steamID", steam_id]]), null, "")
@@ -989,7 +1175,7 @@ func patch_studios_studio_id(studio_id: String, body: Variant) -> Variant:
 ## Returns every app owned by the studio. sdkEnabled is derived from whether the app has at least one SDK integration.
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
-## Resolves to the decoded ListAppsByStudioRow[] body.
+## Resolves to the decoded StudioAppResponse[] body.
 func get_studios_studio_id_apps(studio_id: String) -> Variant:
 	return await _request.call("GET", _build_path("/studios/{studio_id}/apps", [["studio_id", studio_id]], []), null, "")
 
@@ -997,7 +1183,7 @@ func get_studios_studio_id_apps(studio_id: String) -> Variant:
 ## POST /studios/{studio_id}/apps -- Creates new app for the current studio
 ## This will create a new app with the provided details
 ## Tags: studio.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: studio_id_required, failed_to_decode_json, invalid_app_name. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded App body.
 func post_studios_studio_id_apps(studio_id: String, body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/studios/{studio_id}/apps", [["studio_id", studio_id]], []), body, "application/json")
@@ -1008,17 +1194,17 @@ func post_studios_studio_id_apps(studio_id: String, body: Variant) -> Variant:
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded App body.
-func get_studios_studio_id_apps_app_id(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## PATCH /studios/{studio_id}/apps/{app_id} -- Update existing app
-## Updates app information. With `autoPublish`, an approved app goes live on its `releaseDate` (on approval, if that has passed); without a release date it waits to be published by hand.
+## Updates app information. `releaseKind` and `releaseDate` set what the store says about the launch: `tba` and `coming_soon` take no date, `year` and `month` are estimates kept to the first of their period in UTC, and `day` is the launch date; a `releaseDate` sent alone is a day. With `autoPublish`, an approved app goes live on its release day (on approval, if that has passed). `autoPublish` needs a `day` release: switching it on without one is refused, and changing the kind away from a day clears it.
 ## Tags: studio.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: app_id_required, studio_id_required, failed_to_decode_json, invalid_app_name. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded UpdateAppRow body.
-func patch_studios_studio_id_apps_app_id(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func patch_studios_studio_id_apps_app_id(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/builds -- Get the list of builds for an app
@@ -1026,8 +1212,8 @@ func patch_studios_studio_id_apps_app_id(studio_id: String, app_id: String, body
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request. 401 Unauthorized. 403 Forbidden. 500 Internal Server Error.
 ## Resolves to the decoded Build[] body.
-func get_studios_studio_id_apps_app_id_builds(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/builds", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_builds(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/builds", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/builds -- Creates new builds for an app
@@ -1035,8 +1221,8 @@ func get_studios_studio_id_apps_app_id_builds(studio_id: String, app_id: String)
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded integer body.
-func post_studios_studio_id_apps_app_id_builds(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/builds", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_builds(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/builds", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## DELETE /studios/{studio_id}/apps/{app_id}/builds -- Deletes builds for an app
@@ -1044,8 +1230,8 @@ func post_studios_studio_id_apps_app_id_builds(studio_id: String, app_id: String
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func delete_studios_studio_id_apps_app_id_builds(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/builds", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func delete_studios_studio_id_apps_app_id_builds(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/builds", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/builds/{build_id} -- Get a build and its platforms
@@ -1053,8 +1239,8 @@ func delete_studios_studio_id_apps_app_id_builds(studio_id: String, app_id: Stri
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded GetBuildPlatformsByIDResponse body.
-func get_studios_studio_id_apps_app_id_builds_build_id(studio_id: String, app_id: String, build_id: String, platform_code: Variant = null) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/builds/{build_id}", [["studio_id", studio_id], ["app_id", app_id], ["build_id", build_id]], [["platformCode", platform_code]]), null, "")
+func get_studios_studio_id_apps_app_id_builds_build_id(studio_id: String, app_id_value: String, build_id: String, platform_code: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/builds/{build_id}", [["studio_id", studio_id], ["app_id", app_id_value], ["build_id", build_id]], [["platformCode", platform_code]]), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/builds/{build_id}/platforms -- Create build platforms for a build
@@ -1062,8 +1248,25 @@ func get_studios_studio_id_apps_app_id_builds_build_id(studio_id: String, app_id
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded CreateBuildPlatformResponse[] body.
-func post_studios_studio_id_apps_app_id_builds_build_id_platforms(studio_id: String, app_id: String, build_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/builds/{build_id}/platforms", [["studio_id", studio_id], ["app_id", app_id], ["build_id", build_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_builds_build_id_platforms(studio_id: String, app_id_value: String, build_id: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/builds/{build_id}/platforms", [["studio_id", studio_id], ["app_id", app_id_value], ["build_id", build_id]], []), body, "application/json")
+
+
+## POST /studios/{studio_id}/apps/{app_id}/community -- Create a game's official community
+## Creates the game's official community, owned by the studio, with the caller as its first member and four text channels under Main: General, Announcements, Events and Changelog. It also becomes the app's official community, the one the game handoff enrolls players into. The app must be the studio's and approved or published; it stays out of discovery and the store page until the game is published. A game has one: a second is a 409 while the first is live. Only the studio owner may create it.
+## Tags: studio.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: studio_id_required, app_id_required, failed_to_decode_json, invalid_community_name. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The app is not the studio's: resource_not_found. 409 The game already has an official community, or is not approved yet: resource_already_exists, app_not_approved. 500 Internal Server Error: internal_error.
+## Resolves to the decoded CommunityResponse body.
+func post_studios_studio_id_apps_app_id_community(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/community", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
+
+
+## GET /studios/{studio_id}/apps/{app_id}/demo-template -- Read an installed SDK demo template
+## Tags: studio.
+## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found.
+## Resolves to the decoded InstalledTemplateResponse body.
+func get_studios_studio_id_apps_app_id_demo_template(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/demo-template", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/external-links -- Get apps external links
@@ -1071,8 +1274,8 @@ func post_studios_studio_id_apps_app_id_builds_build_id_platforms(studio_id: Str
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded ListExternalLinks[] body.
-func get_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/external-links", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/external-links", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/external-links -- Creates new app external links
@@ -1080,8 +1283,8 @@ func get_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id:
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded CreateExternalLinkRow[] body.
-func post_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/external-links", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/external-links", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## PATCH /studios/{studio_id}/apps/{app_id}/external-links -- Updates new apps external links
@@ -1089,8 +1292,8 @@ func post_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded UpdateExternalLinkRow[] body.
-func patch_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}/external-links", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func patch_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}/external-links", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## DELETE /studios/{studio_id}/apps/{app_id}/external-links -- Deletes new apps external links
@@ -1098,8 +1301,8 @@ func patch_studios_studio_id_apps_app_id_external_links(studio_id: String, app_i
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func delete_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/external-links", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func delete_studios_studio_id_apps_app_id_external_links(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/external-links", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/header -- Studio app header
@@ -1107,8 +1310,17 @@ func delete_studios_studio_id_apps_app_id_external_links(studio_id: String, app_
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded StudioAppHeader body.
-func get_studios_studio_id_apps_app_id_header(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/header", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_header(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/header", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
+
+
+## GET /studios/{studio_id}/apps/{app_id}/insights -- A game's wishlists, follows, store page views, play and ownership
+## What the API records about one of the studio's games: how many players wishlist and follow it, its store page views, what its SDK reported from production builds, and who holds it, each split by the players' country: a country is named only when at least 10 players stand behind its numbers, and the rest are summed together. Playtime is not split. Daily series and counts cover the last `days` days, today included.
+## Tags: studios.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Resolves to the decoded AppInsights body.
+func get_studios_studio_id_apps_app_id_insights(studio_id: String, app_id_value: String, days: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/insights", [["studio_id", studio_id], ["app_id", app_id_value]], [["days", days]]), null, "")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/integrations -- List an app's launch integrations
@@ -1116,8 +1328,8 @@ func get_studios_studio_id_apps_app_id_header(studio_id: String, app_id: String)
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded IntegrationsResponse body.
-func get_studios_studio_id_apps_app_id_integrations(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_integrations(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/integrations -- Register an app's launch integration
@@ -1125,8 +1337,8 @@ func get_studios_studio_id_apps_app_id_integrations(studio_id: String, app_id: S
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 409 Conflict: resource_already_exists. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded IntegrationResponse body.
-func post_studios_studio_id_apps_app_id_integrations(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/integrations", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_integrations(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/integrations", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/events -- List an integration's recent SDK events
@@ -1134,17 +1346,17 @@ func post_studios_studio_id_apps_app_id_integrations(studio_id: String, app_id: 
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded EventsResponse body.
-func get_studios_studio_id_apps_app_id_integrations_integration_id_events(studio_id: String, app_id: String, integration_id: String, after_event_id: Variant = null, type: Variant = null, limit: Variant = null) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/events", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id]], [["afterEventId", after_event_id], ["type", type], ["limit", limit]]), null, "")
+func get_studios_studio_id_apps_app_id_integrations_integration_id_events(studio_id: String, app_id_value: String, integration_id: String, after_event_id: Variant = null, type: Variant = null, limit: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/events", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id]], [["afterEventId", after_event_id], ["type", type], ["limit", limit]]), null, "")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/health -- Get an integration's health
-## Reports, per platform, SDK and SDK version seen in the retained events, when Haiven last heard from it, its events and sessions in the last 24 hours and its latest sdk.health report, and when each active game server key last authenticated. The caller needs app.view_sdk.
+## Reports, per platform, SDK and SDK version seen in the retained events or game connections, when Haiven last heard from it, its events and sessions in the last 24 hours, its latest sdk.health report and when a game session last authenticated over the realtime socket with it, and when each active game server key last authenticated. The caller needs app.view_sdk.
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded IntegrationHealthResponse body.
-func get_studios_studio_id_apps_app_id_integrations_integration_id_health(studio_id: String, app_id: String, integration_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/health", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_integrations_integration_id_health(studio_id: String, app_id_value: String, integration_id: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/health", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id]], []), null, "")
 
 
 ## PUT /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/redirect-uris -- Set an integration's login redirect URIs
@@ -1152,8 +1364,8 @@ func get_studios_studio_id_apps_app_id_integrations_integration_id_health(studio
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app: resource_not_found. 409 The operator configures the integration's login: resource_already_exists. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded IntegrationResponse body.
-func put_studios_studio_id_apps_app_id_integrations_integration_id_redirect_uris(studio_id: String, app_id: String, integration_id: String, body: Variant) -> Variant:
-	return await _request.call("PUT", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/redirect-uris", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id]], []), body, "application/json")
+func put_studios_studio_id_apps_app_id_integrations_integration_id_redirect_uris(studio_id: String, app_id_value: String, integration_id: String, body: Variant) -> Variant:
+	return await _request.call("PUT", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/redirect-uris", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id]], []), body, "application/json")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards -- List an integration's rewards
@@ -1161,8 +1373,8 @@ func put_studios_studio_id_apps_app_id_integrations_integration_id_redirect_uris
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded RewardsResponse body.
-func get_studios_studio_id_apps_app_id_integrations_integration_id_rewards(studio_id: String, app_id: String, integration_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_integrations_integration_id_rewards(studio_id: String, app_id_value: String, integration_id: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards -- Define a reward
@@ -1170,8 +1382,8 @@ func get_studios_studio_id_apps_app_id_integrations_integration_id_rewards(studi
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app: resource_not_found. 409 The rewardRef is already defined for the integration: resource_already_exists. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded RewardResponse body.
-func post_studios_studio_id_apps_app_id_integrations_integration_id_rewards(studio_id: String, app_id: String, integration_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_integrations_integration_id_rewards(studio_id: String, app_id_value: String, integration_id: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id]], []), body, "application/json")
 
 
 ## PATCH /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards/{reward_id} -- Change a reward
@@ -1179,8 +1391,8 @@ func post_studios_studio_id_apps_app_id_integrations_integration_id_rewards(stud
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app, or the reward is not its reward: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded RewardResponse body.
-func patch_studios_studio_id_apps_app_id_integrations_integration_id_rewards_reward_id(studio_id: String, app_id: String, integration_id: String, reward_id: String, body: Variant) -> Variant:
-	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards/{reward_id}", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id], ["reward_id", reward_id]], []), body, "application/json")
+func patch_studios_studio_id_apps_app_id_integrations_integration_id_rewards_reward_id(studio_id: String, app_id_value: String, integration_id: String, reward_id: String, body: Variant) -> Variant:
+	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards/{reward_id}", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id], ["reward_id", reward_id]], []), body, "application/json")
 
 
 ## DELETE /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards/{reward_id} -- Delete a reward
@@ -1188,8 +1400,8 @@ func patch_studios_studio_id_apps_app_id_integrations_integration_id_rewards_rew
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app, or the reward is not its reward: resource_not_found. 409 A player has claimed the reward: resource_already_exists. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func delete_studios_studio_id_apps_app_id_integrations_integration_id_rewards_reward_id(studio_id: String, app_id: String, integration_id: String, reward_id: String) -> Variant:
-	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards/{reward_id}", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id], ["reward_id", reward_id]], []), null, "")
+func delete_studios_studio_id_apps_app_id_integrations_integration_id_rewards_reward_id(studio_id: String, app_id_value: String, integration_id: String, reward_id: String) -> Variant:
+	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/rewards/{reward_id}", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id], ["reward_id", reward_id]], []), null, "")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/server-keys -- List an integration's game server keys
@@ -1197,8 +1409,8 @@ func delete_studios_studio_id_apps_app_id_integrations_integration_id_rewards_re
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded ServerKeysResponse body.
-func get_studios_studio_id_apps_app_id_integrations_integration_id_server_keys(studio_id: String, app_id: String, integration_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/server-keys", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_integrations_integration_id_server_keys(studio_id: String, app_id_value: String, integration_id: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/server-keys", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/server-keys -- Issue a game server key
@@ -1206,8 +1418,8 @@ func get_studios_studio_id_apps_app_id_integrations_integration_id_server_keys(s
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded IssuedServerKeyResponse body.
-func post_studios_studio_id_apps_app_id_integrations_integration_id_server_keys(studio_id: String, app_id: String, integration_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/server-keys", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_integrations_integration_id_server_keys(studio_id: String, app_id_value: String, integration_id: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/server-keys", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id]], []), body, "application/json")
 
 
 ## DELETE /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/server-keys/{key_id} -- Revoke a game server key
@@ -1215,8 +1427,8 @@ func post_studios_studio_id_apps_app_id_integrations_integration_id_server_keys(
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app, or the key is not its active key: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func delete_studios_studio_id_apps_app_id_integrations_integration_id_server_keys_key_id(studio_id: String, app_id: String, integration_id: String, key_id: String) -> Variant:
-	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/server-keys/{key_id}", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id], ["key_id", key_id]], []), null, "")
+func delete_studios_studio_id_apps_app_id_integrations_integration_id_server_keys_key_id(studio_id: String, app_id_value: String, integration_id: String, key_id: String) -> Variant:
+	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/server-keys/{key_id}", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id], ["key_id", key_id]], []), null, "")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/setup -- Get an integration's SDK setup
@@ -1224,8 +1436,44 @@ func delete_studios_studio_id_apps_app_id_integrations_integration_id_server_key
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded IntegrationSetupResponse body.
-func get_studios_studio_id_apps_app_id_integrations_integration_id_setup(studio_id: String, app_id: String, integration_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/setup", [["studio_id", studio_id], ["app_id", app_id], ["integration_id", integration_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_integrations_integration_id_setup(studio_id: String, app_id_value: String, integration_id: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/setup", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id]], []), null, "")
+
+
+## PUT /studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/web-origins -- Set an integration's web origins
+## Replaces the browser origins that may open the WebSocket for a launch integration registered to the studio's app. The caller needs app.manage_integrations. A cross-origin page connects with wss://<api-host>/v0/ws?integration_id=<public id> when its Origin is one of these. An integration the operator configures is refused with 409. An empty list clears the studio's origins.
+## Tags: studio.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The integration is not registered to the app: resource_not_found. 409 The operator configures the integration: resource_already_exists. 500 Internal Server Error: internal_error.
+## Resolves to the decoded IntegrationResponse body.
+func put_studios_studio_id_apps_app_id_integrations_integration_id_web_origins(studio_id: String, app_id_value: String, integration_id: String, body: Variant) -> Variant:
+	return await _request.call("PUT", _build_path("/studios/{studio_id}/apps/{app_id}/integrations/{integration_id}/web-origins", [["studio_id", studio_id], ["app_id", app_id_value], ["integration_id", integration_id]], []), body, "application/json")
+
+
+## GET /studios/{studio_id}/apps/{app_id}/items -- List an app's items
+## Lists the items the studio defined for its game, by ref. The caller needs app.view_sdk.
+## Tags: studio.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_studio_id, invalid_app_id. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Resolves to the decoded ItemsResponse body.
+func get_studios_studio_id_apps_app_id_items(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/items", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
+
+
+## POST /studios/{studio_id}/apps/{app_id}/items -- Define an item
+## Defines an item of the studio's game that the game grants to players and, for a consumable, spends. The studio is the item's seller. A ref is permanent and unique across all games, and a ref a game lists for access is taken as well. A client consume right needs a consumable item. The caller needs app.manage_items.
+## Tags: studio.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_studio_id, invalid_app_id, bad_request. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 409 The ref is taken, by this game or another, or listed for game access: resource_already_exists. 500 Internal Server Error: internal_error.
+## Resolves to the decoded ItemResponse body.
+func post_studios_studio_id_apps_app_id_items(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/items", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
+
+
+## PATCH /studios/{studio_id}/apps/{app_id}/items/{item_id} -- Change an item
+## Changes an item's name, image or access rights. The ref, the app and consumable cannot change, and a body that names them is refused. A client consume right needs a consumable item, and a client grant right is refused for an item listed for game access. The caller needs app.manage_items.
+## Tags: studio.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_studio_id, invalid_app_id, bad_request. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 The item is not one of the app's items: resource_not_found. 500 Internal Server Error: internal_error.
+## Resolves to the decoded ItemResponse body.
+func patch_studios_studio_id_apps_app_id_items_item_id(studio_id: String, app_id_value: String, item_id: String, body: Variant) -> Variant:
+	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}/items/{item_id}", [["studio_id", studio_id], ["app_id", app_id_value], ["item_id", item_id]], []), body, "application/json")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/media -- Get media for app
@@ -1233,17 +1481,17 @@ func get_studios_studio_id_apps_app_id_integrations_integration_id_setup(studio_
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded AppMedia body.
-func get_studios_studio_id_apps_app_id_media(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/media", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_media(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/media", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/media -- Creates new app media
 ## This will create new app media for the Studios app
 ## Tags: studio.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json, image_fields_required, unsupported_content_type, media_too_large. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded CreateAppMedia body.
-func post_studios_studio_id_apps_app_id_media(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/media", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_media(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/media", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## DELETE /studios/{studio_id}/apps/{app_id}/media -- Delete media for app
@@ -1251,17 +1499,17 @@ func post_studios_studio_id_apps_app_id_media(studio_id: String, app_id: String,
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func delete_studios_studio_id_apps_app_id_media(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/media", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func delete_studios_studio_id_apps_app_id_media(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/media", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/media/complete -- Mark media items complete
 ## Lets the api know that a media item has been successfully uploaded to S3
 ## Tags: studio.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json, media_too_large. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 409 Conflict: upload_missing, upload_content_type_mismatch. 422 Unprocessable Entity: media_rejected. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func post_studios_studio_id_apps_app_id_media_complete(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/media/complete", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_media_complete(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/media/complete", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## PATCH /studios/{studio_id}/apps/{app_id}/media/order -- Update media item order
@@ -1269,17 +1517,26 @@ func post_studios_studio_id_apps_app_id_media_complete(studio_id: String, app_id
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func patch_studios_studio_id_apps_app_id_media_order(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}/media/order", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func patch_studios_studio_id_apps_app_id_media_order(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}/media/order", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
+
+
+## POST /studios/{studio_id}/apps/{app_id}/media/parts -- Renew part upload URLs
+## Signs fresh URLs for parts of a video's multipart upload, for a browser whose part upload was refused because its URL expired
+## Tags: studio.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 409 Conflict: upload_missing. 500 Internal Server Error: internal_error.
+## Resolves to the decoded RenewAppMediaPartsResponse body.
+func post_studios_studio_id_apps_app_id_media_parts(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/media/parts", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## PUT /studios/{studio_id}/apps/{app_id}/official-community -- Bind an app's official community
-## Makes a chat community the app's official community: the one players join when they sign in from the game. The caller needs app.edit, and the community must be owned by the caller or by the studio. An app's official community is set once: sending the community it already has answers 200 and changes nothing, and a different one is a 409. A community is official for one app at most.
+## Makes a chat community the app's official community: the one players join when they sign in from the game. Only the studio owner may bind one, the game must be approved or published, and the community must be owned by the studio. An app's official community is set once: sending the community it already has answers 200 and changes nothing, and a different one is a 409. A community is official for one app at most.
 ## Tags: studio.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 The caller may not edit the app, or the community is not the caller's or the studio's: forbidden. 404 The app is not the studio's, or the community does not exist: resource_not_found. 409 The app has a different official community, or the community is another app's: resource_already_exists. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 The caller is not the studio owner, or the community is not the studio's: forbidden. 404 The app is not the studio's, or the community does not exist: resource_not_found. 409 The app is not approved yet, has a different official community, the community is another app's, or it is private or invite only: official_community_must_stay_public, app_not_approved. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded App body.
-func put_studios_studio_id_apps_app_id_official_community(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("PUT", _build_path("/studios/{studio_id}/apps/{app_id}/official-community", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func put_studios_studio_id_apps_app_id_official_community(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("PUT", _build_path("/studios/{studio_id}/apps/{app_id}/official-community", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/requirements -- Get system requirements for an app
@@ -1287,8 +1544,8 @@ func put_studios_studio_id_apps_app_id_official_community(studio_id: String, app
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded PlatformRequirement[] body.
-func get_studios_studio_id_apps_app_id_requirements(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/requirements", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_requirements(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/requirements", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/requirements -- Creates new system requirements for an app
@@ -1296,8 +1553,8 @@ func get_studios_studio_id_apps_app_id_requirements(studio_id: String, app_id: S
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded PlatformRequirement[] body.
-func post_studios_studio_id_apps_app_id_requirements(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/requirements", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_requirements(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/requirements", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## PATCH /studios/{studio_id}/apps/{app_id}/requirements -- Updates system requirements for an app
@@ -1305,8 +1562,8 @@ func post_studios_studio_id_apps_app_id_requirements(studio_id: String, app_id: 
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded PlatformRequirement[] body.
-func patch_studios_studio_id_apps_app_id_requirements(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}/requirements", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func patch_studios_studio_id_apps_app_id_requirements(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("PATCH", _build_path("/studios/{studio_id}/apps/{app_id}/requirements", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/review -- An app's review status
@@ -1314,8 +1571,8 @@ func patch_studios_studio_id_apps_app_id_requirements(studio_id: String, app_id:
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded AppReviewStatus body.
-func get_studios_studio_id_apps_app_id_review(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/review", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_review(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/review", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/review-key -- Whether an app has a review key on file
@@ -1323,8 +1580,8 @@ func get_studios_studio_id_apps_app_id_review(studio_id: String, app_id: String)
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded AppReviewKeyStatus body.
-func get_studios_studio_id_apps_app_id_review_key(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/review-key", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_review_key(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/review-key", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## PUT /studios/{studio_id}/apps/{app_id}/review-key -- Set an app's review redemption key
@@ -1332,8 +1589,8 @@ func get_studios_studio_id_apps_app_id_review_key(studio_id: String, app_id: Str
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func put_studios_studio_id_apps_app_id_review_key(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("PUT", _build_path("/studios/{studio_id}/apps/{app_id}/review-key", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func put_studios_studio_id_apps_app_id_review_key(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("PUT", _build_path("/studios/{studio_id}/apps/{app_id}/review-key", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/review/archive -- Archive a published app
@@ -1341,8 +1598,8 @@ func put_studios_studio_id_apps_app_id_review_key(studio_id: String, app_id: Str
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 the app is not this studio's: resource_not_found. 409 the app is not published: resource_already_exists. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func post_studios_studio_id_apps_app_id_review_archive(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/review/archive", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func post_studios_studio_id_apps_app_id_review_archive(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/review/archive", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/review/publish -- Publish an approved app
@@ -1350,17 +1607,17 @@ func post_studios_studio_id_apps_app_id_review_archive(studio_id: String, app_id
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 the app is not this studio's: resource_not_found. 409 the app is not approved: resource_already_exists. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func post_studios_studio_id_apps_app_id_review_publish(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/review/publish", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func post_studios_studio_id_apps_app_id_review_publish(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/review/publish", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/review/submit -- Submit an app for review
 ## Sends a draft app, or a rejected one the studio has changed, to Haiven review. It becomes `requires_review` until a reviewer picks it up, and can be withdrawn until then.
 ## Tags: studio.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 the app is not this studio's: resource_not_found. 409 the app is not a draft or rejected app: resource_already_exists. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 the app is not this studio's: resource_not_found. 409 the app is not a draft or rejected app. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func post_studios_studio_id_apps_app_id_review_submit(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/review/submit", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func post_studios_studio_id_apps_app_id_review_submit(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/review/submit", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/review/withdraw -- Withdraw an app from review
@@ -1368,8 +1625,8 @@ func post_studios_studio_id_apps_app_id_review_submit(studio_id: String, app_id:
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 the app is not this studio's: resource_not_found. 409 the app is in review, or was not submitted: resource_already_exists. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func post_studios_studio_id_apps_app_id_review_withdraw(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/review/withdraw", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func post_studios_studio_id_apps_app_id_review_withdraw(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/review/withdraw", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## GET /studios/{studio_id}/apps/{app_id}/tags -- Get an app's tags
@@ -1377,8 +1634,8 @@ func post_studios_studio_id_apps_app_id_review_withdraw(studio_id: String, app_i
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 the app is not this studio's: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded Tag[] body.
-func get_studios_studio_id_apps_app_id_tags(studio_id: String, app_id: String) -> Variant:
-	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/tags", [["studio_id", studio_id], ["app_id", app_id]], []), null, "")
+func get_studios_studio_id_apps_app_id_tags(studio_id: String, app_id_value: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/apps/{app_id}/tags", [["studio_id", studio_id], ["app_id", app_id_value]], []), null, "")
 
 
 ## POST /studios/{studio_id}/apps/{app_id}/tags -- Add tags to an app
@@ -1386,8 +1643,8 @@ func get_studios_studio_id_apps_app_id_tags(studio_id: String, app_id: String) -
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func post_studios_studio_id_apps_app_id_tags(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/tags", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func post_studios_studio_id_apps_app_id_tags(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/apps/{app_id}/tags", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
 
 
 ## DELETE /studios/{studio_id}/apps/{app_id}/tags -- Remove tags from an app
@@ -1395,8 +1652,25 @@ func post_studios_studio_id_apps_app_id_tags(studio_id: String, app_id: String, 
 ## Tags: studio.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
-func delete_studios_studio_id_apps_app_id_tags(studio_id: String, app_id: String, body: Variant) -> Variant:
-	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/tags", [["studio_id", studio_id], ["app_id", app_id]], []), body, "application/json")
+func delete_studios_studio_id_apps_app_id_tags(studio_id: String, app_id_value: String, body: Variant) -> Variant:
+	return await _request.call("DELETE", _build_path("/studios/{studio_id}/apps/{app_id}/tags", [["studio_id", studio_id], ["app_id", app_id_value]], []), body, "application/json")
+
+
+## POST /studios/{studio_id}/community -- Create the studio community
+## Creates the studio's own community, owned by the studio, with the caller as its first member. It starts with no channels. Visibility is required, as on POST /chat/communities. A studio has one: a second is a 409 while the first is live. Only the studio owner may create it.
+## Tags: studio.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: studio_id_required, failed_to_decode_json, invalid_community_name, invalid_visibility, invalid_join_policy. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 409 Conflict: resource_already_exists. 500 Internal Server Error: internal_error.
+## Resolves to the decoded CommunityResponse body.
+func post_studios_studio_id_community(studio_id: String, body: Variant) -> Variant:
+	return await _request.call("POST", _build_path("/studios/{studio_id}/community", [["studio_id", studio_id]], []), body, "application/json")
+
+
+## GET /studios/{studio_id}/demo-templates -- List installable SDK demo templates
+## Tags: studio.
+## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 403 Forbidden: forbidden.
+## Resolves to the decoded TemplateList body.
+func get_studios_studio_id_demo_templates(studio_id: String) -> Variant:
+	return await _request.call("GET", _build_path("/studios/{studio_id}/demo-templates", [["studio_id", studio_id]], []), null, "")
 
 
 ## GET /studios/{studio_id}/external-links -- Get studios external links
@@ -1447,7 +1721,7 @@ func post_studios_studio_id_images(studio_id: String, body: Variant) -> Variant:
 ## POST /studios/{studio_id}/images/complete -- Mark studio image complete
 ## Marks a studio image as successfully uploaded to S3
 ## Tags: studio.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 409 Conflict: upload_missing, upload_content_type_mismatch. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded Scanning body.
 func post_studios_studio_id_images_complete(studio_id: String, body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/studios/{studio_id}/images/complete", [["studio_id", studio_id]], []), body, "application/json")
@@ -1483,7 +1757,7 @@ func get_studios_studio_id_members(studio_id: String) -> Variant:
 ## DELETE /studios/{studio_id}/members/{member_id} -- Remove community member
 ## Removes a current member from the community
 ## Tags: studio.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: community_id_required, member_id_required, cannot_remove_owner. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 a member leaving a studio that does not exist: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
 func delete_studios_studio_id_members_member_id(studio_id: String, member_id: String) -> Variant:
 	return await _request.call("DELETE", _build_path("/studios/{studio_id}/members/{member_id}", [["studio_id", studio_id], ["member_id", member_id]], []), null, "")
@@ -1730,10 +2004,10 @@ func post_users_me_age_gate_widgets_e2e() -> Variant:
 
 
 ## GET /users/me/block -- List My blocked users
-## Returns a list of users the calling user has blocked
+## Returns the users the calling user has blocked, newest first, with each one's username, display name, profile image and avatar frame.
 ## Tags: users.
 ## Error codes (open: an unlisted code is still possible): 500 Internal Server Error: internal_error.
-## Resolves to the decoded UserBlock[] body.
+## Resolves to the decoded BlockedUser[] body.
 func get_users_me_block() -> Variant:
 	return await _request.call("GET", _build_path("/users/me/block", [], []), null, "")
 
@@ -1748,7 +2022,7 @@ func post_users_me_block_user_id(user_id: String) -> Variant:
 
 
 ## PUT /users/me/disable -- Disables the users account
-## This can only be done by the user for now
+## Disables the signed-in account and signs it out of every game it has connected.
 ## Tags: users.
 ## Error codes (open: an unlisted code is still possible): 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
@@ -1756,17 +2030,26 @@ func put_users_me_disable() -> Variant:
 	return await _request.call("PUT", _build_path("/users/me/disable", [], []), null, "")
 
 
-## GET /users/me/entitlements -- Get my entitlements
-## Returns the authenticated account's active item, subscription and founder entitlements from one versioned projection snapshot. The response never contains payment-provider, billing, ledger, or source-operation identifiers.
-## Tags: users, entitlements.
+## GET /users/me/emoji -- List the emoji I own
+## Returns the emoji packs the user owns. Standard emoji are not listed.
+## Tags: emoji.
 ## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
+## Resolves to the decoded ListResponse body.
+func get_users_me_emoji() -> Variant:
+	return await _request.call("GET", _build_path("/users/me/emoji", [], []), null, "")
+
+
+## GET /users/me/entitlements -- Get my entitlements
+## Returns the authenticated account's active item, subscription and founder entitlements, read in one statement. Every record carries source: haiven for what Haiven gave the player, game for an item a game defined or lists for access. A web bearer gets the whole account and projectionVersion. A game credential gets Haiven's records and its own game's, never another game's, and no projectionVersion. A game's answer carries revision, the first 16 hex characters of the SHA-256 of its records ordered by code, which is also the ETag, with Cache-Control: private, no-cache. A request whose If-None-Match names it answers 304 with no body. snapshot, the signed offline copy of the records, is present while the deployment's offline entitlements snapshot is on. The response never contains payment-provider, billing, ledger, or source-operation identifiers. 401 means the bearer was refused and the player must sign in again; 503 auth_unavailable means the bearer verified but the account could not be read, and the client retries. 429 rate_limited carries Retry-After in seconds.
+## Tags: users, entitlements.
+## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to the decoded AccountEntitlementsResponse body.
 func get_users_me_entitlements() -> Variant:
 	return await _request.call("GET", _build_path("/users/me/entitlements", [], []), null, "")
 
 
 ## POST /users/me/feedback -- Feedback for the current user
-## Processes feedback from the current user about the Haiven platform. **NOTE:** The total request body can be no larger than 40MB and all screenshots cannot exceed 30MB
+## Processes feedback from the current user about the Haiven platform. **NOTE:** The total request body can be no larger than 40MB and all screenshots cannot exceed 30MB Feedback with the child_safety category is emailed to the moderation inbox instead of support, or to support when no moderation inbox is set.
 ## Tags: users.
 ## Error codes (open: an unlisted code is still possible): 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
@@ -1774,11 +2057,20 @@ func post_users_me_feedback(body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/users/me/feedback", [], []), body, "application/json")
 
 
+## GET /users/me/follows -- The games I follow
+## The games the caller follows as store cards, newest follow first.
+## Tags: users.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
+## Resolves to the decoded AppPage body.
+func get_users_me_follows(limit: Variant = null, offset: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/users/me/follows", [], [["limit", limit], ["offset", offset]]), null, "")
+
+
 ## GET /users/me/friends -- List My Friends
 ## Returns all friends for the current user
 ## Tags: users.
 ## Error codes (open: an unlisted code is still possible): 500 Internal Server Error: internal_error.
-## Resolves to the decoded UserRelationship[] body.
+## Resolves to the decoded FriendListing[] body.
 func get_users_me_friends() -> Variant:
 	return await _request.call("GET", _build_path("/users/me/friends", [], []), null, "")
 
@@ -1847,16 +2139,19 @@ func patch_users_me_friends_relationship_id_settings(relationship_id: String, bo
 
 
 ## GET /users/me/game-credentials -- List my connected games
-## Lists the game credentials issued to the caller in the last 30 days, newest first, at most 100, revoked and expired ones included. A game credential cannot call this route.
+## @deprecated: Deprecated.
+## Deprecated: a game credential issued now is stateless and has no record, so it is never listed. Lists only credentials issued before then: every live one plus at most 100 issued in the last 30 days, newest first, each with its finite expiresAt. The list empties as those expire; the route goes with them. A game credential cannot call this route.
 ## Tags: users.
 ## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: internal_error.
 ## Resolves to the decoded GameCredentialsResponse body.
 func get_users_me_game_credentials() -> Variant:
-	return await _request.call("GET", _build_path("/users/me/game-credentials", [], []), null, "")
+	var response: Variant = await _request.call("GET", _build_path("/users/me/game-credentials", [], []), null, "")
+	return _omit_response_member(response, ["items", null, "gameId"])
 
 
-## DELETE /users/me/game-credentials -- Disconnect a game
-## Revokes every live game credential the caller holds for one launch integration and closes the game sockets they opened. Each login handoff issues a new credential, so this is what disconnects a game.
+## DELETE /users/me/game-credentials -- Sign out of all games by integration (deprecated)
+## @deprecated: Deprecated.
+## Deprecated, because disconnecting one game now signs out of all of them: use POST /users/me/game-credentials/sign-out. This signs the caller out of all games, as that route does, whichever integration it names.
 ## Tags: users.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: internal_error.
 ## Resolves to null: the operation answers without a body.
@@ -1864,13 +2159,32 @@ func delete_users_me_game_credentials(integration_id: String) -> Variant:
 	return await _request.call("DELETE", _build_path("/users/me/game-credentials", [], [["integration_id", integration_id]]), null, "")
 
 
-## DELETE /users/me/game-credentials/{credential_id} -- Revoke one game credential
-## Revokes one of the caller's game credentials at once and closes the game sockets it opened. Revoking one that is already revoked or expired succeeds. The game can still get a new credential through the login handoff while the caller's web session is active.
+## POST /users/me/game-credentials/sign-out -- Sign out of all games
+## Ends every game credential the caller has been issued so far, on every device, and closes the game sockets they opened. It advances the account's game logout watermark, as website logout does, without ending the web session. A game can get a new credential through the login handoff afterwards. A game credential cannot call this route.
+## Tags: users.
+## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: internal_error.
+## Resolves to null: the operation answers without a body.
+func post_users_me_game_credentials_sign_out() -> Variant:
+	return await _request.call("POST", _build_path("/users/me/game-credentials/sign-out", [], []), null, "")
+
+
+## DELETE /users/me/game-credentials/{credential_id} -- Sign out of all games by a legacy credential (deprecated)
+## @deprecated: Deprecated.
+## Deprecated, because one credential can no longer be revoked alone: use POST /users/me/game-credentials/sign-out. When credential_id is one of the caller's credentials issued before game credentials became stateless, this signs the caller out of all games, as that route does. Any other ID is not found. A game can get a new credential through the login handoff while the caller's web session is active.
 ## Tags: users.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 404 Not Found: resource_not_found. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: internal_error.
 ## Resolves to null: the operation answers without a body.
 func delete_users_me_game_credentials_credential_id(credential_id: String) -> Variant:
 	return await _request.call("DELETE", _build_path("/users/me/game-credentials/{credential_id}", [["credential_id", credential_id]], []), null, "")
+
+
+## GET /users/me/games -- My game library
+## The games the caller holds, as store cards: every game with a store page that they hold an unrevoked grant for, bought or given. A game with no access items needs no grant, so a free one is not listed. Filters match the catalog's: `tag` may repeat and matches games carrying every tag given. `sort` is `recent` (newest to join the library first, the default) or `name`.
+## Tags: users.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
+## Resolves to the decoded AppPage body.
+func get_users_me_games(q: Variant = null, tag: Variant = null, platform: Variant = null, sort: Variant = null, limit: Variant = null, offset: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/users/me/games", [], [["q", q], ["tag", tag], ["platform", platform], ["sort", sort], ["limit", limit], ["offset", offset]]), null, "")
 
 
 ## POST /users/me/images -- Create user image
@@ -1885,7 +2199,7 @@ func post_users_me_images(body: Variant) -> Variant:
 ## POST /users/me/images/complete -- Mark user image complete
 ## Marks a user image as successfully uploaded to S3
 ## Tags: users.
-## Error codes (open: an unlisted code is still possible): 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 409 Conflict: upload_missing, upload_content_type_mismatch. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded Scanning body.
 func post_users_me_images_complete(body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/users/me/images/complete", [], []), body, "application/json")
@@ -1909,6 +2223,16 @@ func patch_users_me_interests(body: Variant) -> Variant:
 	return await _request.call("PATCH", _build_path("/users/me/interests", [], []), body, "application/json")
 
 
+## GET /users/me/inventory -- Get my inventory
+## Returns the items the authenticated account holds, read in one statement: each durable item once with quantity 1, and each consumable whose balance is above zero. Every record carries source: haiven for what Haiven gave the player, game for an item a game defined or lists for access. A web bearer gets every item with its kind, and gameId on a game's item. A game credential gets Haiven's items and its own game's, never another game's, and consumeAccess on each consumable. A game's answer carries revision, the first 16 hex characters of the SHA-256 of its records ordered by ref, which is also the ETag, with Cache-Control: private, no-cache. A request whose If-None-Match names it answers 304 with no body. snapshot, the signed offline copy of the records, is present while the deployment's offline inventory snapshot is on. 401 means the bearer was refused and the player must sign in again; 503 auth_unavailable means the bearer verified but the account could not be read, and the client retries. 429 rate_limited carries Retry-After in seconds.
+## Tags: users, inventory.
+## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
+## Resolves to the decoded InventoryResponse body.
+func get_users_me_inventory() -> Variant:
+	var response: Variant = await _request.call("GET", _build_path("/users/me/inventory", [], []), null, "")
+	return _omit_response_member(response, ["items", null, "gameId"])
+
+
 ## GET /users/me/invites -- Get User Invites
 ## Returns all active invites targeted at the current user
 ## Tags: users.
@@ -1928,7 +2252,7 @@ func put_users_me_marketing_opt_in() -> Variant:
 
 
 ## POST /users/me/password -- Change current user password
-## Allows current user only to change their password. Every other session the user has is ended; the one making the request stays signed in.
+## Allows current user only to change their password. Every other session the user has is ended; the one making the request stays signed in. Every game the account has connected is signed out.
 ## Tags: users.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: invalid_json, previous_password_required, new_password_required, passwords_match. 401 Unauthorized: unauthorized. 429 Too Many Requests: rate_limited. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
@@ -1966,7 +2290,7 @@ func post_users_me_presence_availability_clear() -> Variant:
 ## POST /users/me/presence/status -- Set User Status
 ## Sets the current users status
 ## Tags: users.
-## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 500 Internal Server Error: internal_error.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 403 Forbidden: emoji_not_owned. 500 Internal Server Error: internal_error.
 ## Resolves to the decoded Status body.
 func post_users_me_presence_status(body: Variant) -> Variant:
 	return await _request.call("POST", _build_path("/users/me/presence/status", [], []), body, "application/json")
@@ -2027,7 +2351,7 @@ func post_users_me_rewards_claims(body: Variant) -> Variant:
 
 
 ## GET /users/me/rewards/eligibility -- Get my subscriber-reward eligibility
-## Returns whether the authenticated account may receive subscriber rewards, and the statuses games may see, read from the same versioned entitlement projection as GET /users/me/entitlements. A status such as founder does not make an account eligible; statuses report it separately. statuses[].code is an open vocabulary: a client keeps working when a code it does not know appears. A game branches on eligible or basis, never on a subscription product code. The route is on the game credential route list: it takes a game credential, and a web bearer only where the deployment allows one on game routes (development and sandbox); elsewhere a web bearer answers 403 forbidden.
+## Returns whether the authenticated account may receive subscriber rewards, and the statuses games may see, read from the same versioned entitlement projection as GET /users/me/entitlements. A status such as founder does not make an account eligible; statuses report it separately. statuses[].code is an open vocabulary: a client keeps working when a code it does not know appears. A game branches on eligible or basis, never on a subscription product code. The route is on the game credential route list: it takes a game credential, and a web bearer only where the deployment allows one on game routes (development and sandbox); elsewhere a web bearer answers 403 forbidden. projectionVersion is left out of the answer to a game credential.
 ## Tags: users, rewards.
 ## Error codes (open: an unlisted code is still possible): 401 Unauthorized: unauthorized. 403 Forbidden: forbidden. 500 Internal Server Error: internal_error. 503 Service Unavailable: auth_unavailable.
 ## Resolves to the decoded RewardEligibilityResponse body.
@@ -2054,7 +2378,7 @@ func delete_users_me_sessions() -> Variant:
 
 
 ## DELETE /users/me/sessions/{session_id} -- End one session
-## Ends a single session by id, revoking its refresh token. A session id that is not the caller's reports as not found. Ending the session the request was made from also clears the caller's refresh cookie.
+## Ends a single session by id, revoking its refresh token, and signs the account out of every game it has connected so far. A session id that is not the caller's reports as not found. Ending the session the request was made from also clears the caller's refresh cookie.
 ## Tags: users.
 ## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 404 Not Found: resource_not_found. 500 Internal Server Error: internal_error.
 ## Resolves to null: the operation answers without a body.
@@ -2125,9 +2449,38 @@ func post_users_me_unblock_user_id(user_id: String) -> Variant:
 	return await _request.call("POST", _build_path("/users/me/unblock/{user_id}", [["user_id", user_id]], []), null, "")
 
 
+## GET /users/me/wishlist -- My wishlist
+## The caller's wishlist as store cards, newest addition first.
+## Tags: users.
+## Error codes (open: an unlisted code is still possible): 400 Bad Request: bad_request, failed_to_decode_json. 401 Unauthorized: unauthorized. 500 Internal Server Error: internal_error.
+## Resolves to the decoded AppPage body.
+func get_users_me_wishlist(limit: Variant = null, offset: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/users/me/wishlist", [], [["limit", limit], ["offset", offset]]), null, "")
+
+
 ## GET /ws -- Establish WebSocket Connection
-## Upgrade the connection to a WebSocket hub. Clients should connect using `wss://haiven.gg/v0/ws` and a documented surface-major subprotocol.
+## Upgrade the connection to a WebSocket hub. Clients should connect using `wss://haiven.gg/v0/ws` and a documented surface-major subprotocol. A page on another origin also sends `integration_id`, the public launch integration id whose stored web origins include that page. Same-host and empty Origin need no integration id. Listed origins are exact; a wildcard is ignored.
 ## Tags: websocket.
 ## Resolves to null: the operation answers without a body.
-func get_ws() -> Variant:
-	return await _request.call("GET", _build_path("/ws", [], []), null, "")
+func get_ws(integration_id: Variant = null) -> Variant:
+	return await _request.call("GET", _build_path("/ws", [], [["integration_id", integration_id]]), null, "")
+
+
+# In a response path, null stands for each array item.
+static func _omit_response_member(value: Variant, path: Array, index: int = 0) -> Variant:
+	var field: Variant = path[index]
+	if field == null:
+		if value is not Array:
+			return value
+		var items: Array = value.duplicate()
+		for item_index: int in items.size():
+			items[item_index] = _omit_response_member(items[item_index], path, index + 1)
+		return items
+	if value is not Dictionary or not value.has(field):
+		return value
+	var projected: Dictionary = value.duplicate()
+	if index == path.size() - 1:
+		projected.erase(field)
+	else:
+		projected[field] = _omit_response_member(projected[field], path, index + 1)
+	return projected

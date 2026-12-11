@@ -51,6 +51,20 @@ enum CloseKind { TRANSPORT, CREDENTIAL_REFUSED, CREDENTIAL_REVOKED, POLICY }
 ## [code]websocket.StatusPolicyViolation[/code]: every close the server makes on purpose.
 const POLICY_VIOLATION := 1008
 
+## The action a credential owner takes after an authenticated transport result.
+## Transport-neutral, so the session, the REST client and a game's own reconnect
+## logic reach the same retention decision, identically in every SDK.
+## [br][br]
+## [code]RETAIN[/code]: keep the credential. Ordinary disconnects,
+## [code]403[/code] and [code]1013 auth_unavailable[/code] all land here.
+## [br][code]CLEAR[/code]: discard the credential and run the game login
+## handoff before opening another socket.
+## [br][code]RETRY_FRESH_SOCKET[/code]: keep the credential, close the socket
+## that refused it, and offer it once more as the first frame of a new socket.
+## That handshake decides: [code]1008 unauthorized[/code] clears it, and a
+## success or [code]1013 auth_unavailable[/code] keeps it.
+enum CredentialAction { RETAIN, CLEAR, RETRY_FRESH_SOCKET }
+
 
 ## Whether a received frame answers something the client sent.
 ##
@@ -174,3 +188,43 @@ static func close_requires_sign_in(kind: CloseKind) -> bool:
 ## transport close qualifies; reconnecting after any 1008 repeats the refusal.
 static func close_may_reconnect(kind: CloseKind) -> bool:
 	return kind == CloseKind.TRANSPORT
+
+
+## A REST [code]401[/code] clears the credential; any other status, including
+## [code]403[/code], keeps it.
+static func credential_action_for_http_status(status: int) -> CredentialAction:
+	return CredentialAction.CLEAR if status == 401 else CredentialAction.RETAIN
+
+
+## What a socket close means for the credential that opened it.
+## [br][br]
+## [code]1008 credential_revoked[/code] clears it at any point.
+## [code]1008 unauthorized[/code] clears it only when it closes the first
+## handshake ([param initial_handshake]): that is the server's authoritative
+## refusal of the credential. Every other close keeps it, including
+## [code]1013 auth_unavailable[/code], which says the server could not check the
+## credential, not that it was bad.
+static func credential_action_for_socket_close(
+	initial_handshake: bool, code: int, reason: String
+) -> CredentialAction:
+	if code != POLICY_VIOLATION:
+		return CredentialAction.RETAIN
+	if reason == "credential_revoked":
+		return CredentialAction.CLEAR
+	if initial_handshake and reason == "unauthorized":
+		return CredentialAction.CLEAR
+	return CredentialAction.RETAIN
+
+
+## What a live [code]auth.failure[/code] means for the credential.
+## [br][br]
+## A same-socket refusal does not prove the credential invalid, so
+## [code]invalid_token[/code] and [code]unauthorized[/code] share one
+## retry-then-clear rule: close that socket and retry the credential as
+## first-frame authentication on a fresh socket, clearing it only if that
+## handshake closes with [code]1008 unauthorized[/code]. Any other code, or
+## none, keeps it and asks for no retry.
+static func credential_action_for_authentication_failure(code: String) -> CredentialAction:
+	if code == "invalid_token" or code == "unauthorized":
+		return CredentialAction.RETRY_FRESH_SOCKET
+	return CredentialAction.RETAIN

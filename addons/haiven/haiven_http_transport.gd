@@ -9,6 +9,7 @@ extends Node
 
 const RestError := preload("haiven_rest_error.gd")
 const Protocol := preload("haiven_protocol.gd")
+const _ErrorGuidance := preload("haiven_error_guidance.gd")
 
 const DEFAULT_TIMEOUT_SECONDS := 10.0
 const DEFAULT_BODY_SIZE_LIMIT := 8 * 1024 * 1024
@@ -45,7 +46,12 @@ var _timeout_seconds := DEFAULT_TIMEOUT_SECONDS
 var _body_size_limit := DEFAULT_BODY_SIZE_LIMIT
 var _max_concurrent := DEFAULT_MAX_CONCURRENT
 var _allow_insecure_loopback := false
+var _environment := ""
 var _configuration_error := ""
+# Set by [HaivenConfig] when it refused its configuration: the SDK code and
+# guidance a request reports instead of sdk_invalid_configuration.
+var _refusal_code := ""
+var _refusal_guidance: _ErrorGuidance = null
 var _active: Dictionary = {}
 
 
@@ -68,6 +74,10 @@ func _init(
 ## null for an empty success, or a [HaivenRestError].
 func request(method: String, path: String, body: Variant, content_type: String) -> Variant:
 	if not is_configured():
+		if not _refusal_code.is_empty():
+			var refusal := _local_error(_refusal_code, _configuration_error)
+			refusal.guidance = _refusal_guidance
+			return refusal
 		return _local_error(_SDK_INVALID_CONFIGURATION, _configuration_error)
 	if not is_inside_tree():
 		return _local_error(
@@ -88,7 +98,7 @@ func request(method: String, path: String, body: Variant, content_type: String) 
 	if encoded.error is RestError:
 		return encoded.error
 
-	var headers := PackedStringArray(["Accept: application/json", "X-Haiven-SDK: godot/0.1.0-preview.1"])  # x-release-please-version
+	var headers := PackedStringArray(["Accept: application/json", "X-Haiven-SDK: godot/0.1.0-preview.2"])  # x-release-please-version
 	if not _app_id.is_empty():
 		headers.append("X-Haiven-App-ID: %s" % _app_id)
 	if _token_source.is_valid():
@@ -233,6 +243,8 @@ func _on_request_completed(
 func _settle(state: RequestState, value: Variant) -> void:
 	if state.done:
 		return
+	if value is RestError and not _environment.is_empty():
+		(value as RestError).set_environment(_environment)
 	state.done = true
 	_active.erase(state)
 	var http := state.http
@@ -383,6 +395,7 @@ func _read_options(options: Dictionary) -> void:
 			"body_size_limit",
 			"max_concurrent_requests",
 			"allow_insecure_loopback",
+			"environment",
 		]:
 			_set_configuration_error("Unknown Haiven HTTP transport option: %s." % key)
 			return
@@ -410,6 +423,12 @@ func _read_options(options: Dictionary) -> void:
 		_set_configuration_error("allow_insecure_loopback must be a bool.")
 		return
 	_allow_insecure_loopback = allow_loopback
+
+	var environment: Variant = options.get("environment", "")
+	if not environment is String:
+		_set_configuration_error("environment must be a String.")
+		return
+	_environment = environment
 
 
 func _validated_base_url(value: String) -> String:
@@ -529,7 +548,15 @@ func _is_safe_path(path: String) -> bool:
 
 
 func _local_error(code: String, detail: String) -> RestError:
-	return RestError.new(0, {"code": code, "message": detail}, detail, false)
+	return RestError.new(0, {"code": code, "message": detail}, detail, false, _environment)
+
+
+# Called by [HaivenConfig] for a configuration it refused, so requests report
+# that refusal's own code, message and guidance.
+func _refuse_configuration(code: String, detail: String, guidance: _ErrorGuidance) -> void:
+	_configuration_error = detail
+	_refusal_code = code
+	_refusal_guidance = guidance
 
 
 func _set_configuration_error(detail: String) -> void:
