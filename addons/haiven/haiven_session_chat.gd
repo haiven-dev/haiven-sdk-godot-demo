@@ -1,10 +1,18 @@
 # A session-scoped view of HaivenChat: the GDScript counterpart of the .NET
 # core's SessionChatChannelFilter, with the same rules.
 #
-# A P2P session owns one moderated chat channel. The game service returns its id
-# as `chatChannelId` in the create and join replies, and host and guests get the
-# same id. The filter sends on that channel and drops events for every other
-# channel before the game sees them. It marks that channel open with
+# A P2P session has an automatic global chat by default.
+# The game service returns its id as `chatChannelId` in the create and join
+# replies, and host and guests get the same id. The host defines further global
+# chats by posting `{"kind": "global", "key": "..."}` to
+# `POST .../sessions/{session_id}/chats`. The 201 body and the roster's
+# `globalChats` carry the key. `session.chat.declared` carries kind and the
+# current members, and key when the chat is global. Players can also declare member chats that only
+# the listed members read (the same route with `memberUserIds`,
+# `session.chat.declared`, the roster's `memberChats`). A filter takes the
+# `chatChannelId` of any of these. The filter sends on its channel and drops
+# events for every other channel before the game sees them. It marks that
+# channel open with
 # `chat.channel.active`, because the server delivers `chat.typing` only to the
 # users who have the channel open.
 #
@@ -36,8 +44,8 @@ var _disposed := false
 
 
 ## Filters [param chat] to the channel of a session admission.
-## [param admission] is the create or join reply (a Dictionary with
-## `chatChannelId`) or the channel id itself. Attach [param chat] to the session
+## [param admission] is the create or join reply, a game-defined global chat, or a member chat (a
+## Dictionary with `chatChannelId`) or the channel id itself. Attach [param chat] to the session
 ## the create or join went through, and again to the one after every reconnect:
 ## the server refuses session-channel requests from any other socket with
 ## `not_channel_member`. An admission without a channel id fails an assert in a

@@ -42,6 +42,7 @@ var _now: Callable
 var _random_bytes: Callable
 var _transactions: Dictionary = {}
 var _configuration_error := ""
+var _id_mismatch := false
 var _environment := ""
 
 # The SDK error code for each failure this coordinator reports. A failure not
@@ -53,6 +54,7 @@ const _ERROR_CODES := {
 	"invalid_entry_url": SdkErrorCode.CONFIG_INVALID_BASE_URL,
 	"invalid_exchange_url": SdkErrorCode.CONFIG_INVALID_BASE_URL,
 	"missing_integration_id": SdkErrorCode.CONFIG_MISSING_INTEGRATION_ID,
+	"environment_id and integration_id must match.": SdkErrorCode.CONFIG_MISSING_INTEGRATION_ID,
 	"callback_target_mismatch": SdkErrorCode.STATE_MISMATCH,
 	"missing_state": SdkErrorCode.STATE_MISMATCH,
 	"unknown_or_consumed_state": SdkErrorCode.STATE_MISMATCH,
@@ -66,8 +68,8 @@ const _ERROR_CODES := {
 }
 
 
-## Required options are `entry_url`, `exchange_url`, `integration_id`, and
-## `redirect_url`. `launch_url`, `exchange`, `now`, and `random_bytes` are host
+## Required options are `entry_url`, `exchange_url`, `redirect_url`, and
+## `environment_id` (`integration_id` is that same value). `launch_url`, `exchange`, `now`, and `random_bytes` are host
 ## seams for platforms or deterministic tests; omitted launch/exchange call
 ## [method OS.shell_open] and an engine [HTTPRequest], respectively. That
 ## request has [HaivenHttpTransport]'s bounds: a finite timeout, a body cap, and
@@ -75,7 +77,7 @@ const _ERROR_CODES := {
 ## [br][br]
 ## Without `entry_url` and `exchange_url`, the options are a game
 ## configuration instead, read by [HaivenConfig]: `environment`,
-## `integration_id`, `redirect_uri` (or `redirect_url`) and `api_base_url`.
+## `environment_id` or `integration_id`, `redirect_uri` (or `redirect_url`) and `api_base_url`.
 ## The environment preset derives both URLs, and the redirect defaults to
 ## [constant HaivenConfig.DEFAULT_REDIRECT_URI]. A configuration [HaivenConfig]
 ## refuses fails every call with its SDK code. `environment` also picks the
@@ -108,7 +110,17 @@ func _init(
 	else:
 		_entry_url = String(options.get("entry_url", ""))
 		_exchange_url = String(options.get("exchange_url", ""))
-		_integration_id = String(options.get("integration_id", ""))
+		var has_environment_id := options.has("environment_id")
+		var has_integration_id := options.has("integration_id")
+		var environment_value := String(options.get("environment_id", ""))
+		var integration_value := String(options.get("integration_id", ""))
+		if has_environment_id and has_integration_id and environment_value != integration_value:
+			_id_mismatch = true
+			_integration_id = ""
+		elif has_environment_id:
+			_integration_id = environment_value
+		else:
+			_integration_id = integration_value
 		_redirect_url = String(options.get("redirect_url", ""))
 	_instructions_id = String(options.get("instructions_id", ""))
 	_screen_hint = String(options.get("screen_hint", ""))
@@ -480,6 +492,8 @@ func _query_decode(value: String) -> String:
 
 
 func _validate_configuration() -> String:
+	if _id_mismatch:
+		return "environment_id and integration_id must match."
 	var entry := _parse_absolute_url(_entry_url)
 	var exchange := _parse_absolute_url(_exchange_url)
 	var redirect := _parse_absolute_url(_redirect_url)

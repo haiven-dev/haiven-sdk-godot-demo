@@ -273,12 +273,12 @@ func clear() -> void:
 
 
 ## Grants a reward from a trusted game server. The API transport must add the
-## integration key, which must never ship in a player client.
+## environment key, which must never ship in a player client.
 static func grant(server_api: RefCounted, user_id: String, reward_ref: String, claim_id: String) -> Outcome:
 	if server_api == null or user_id == "" or reward_ref == "" or claim_id == "":
 		return _invalid("invalid_grant", "server_api, user_id, reward_ref, and claim_id are required")
 	return await _settle(func() -> Variant:
-		return await server_api.post_integrations_rewards_claims({
+		return await server_api.post_environments_rewards_claims({
 			"claimId": claim_id,
 			"rewardRef": reward_ref,
 			"userId": user_id,
@@ -291,7 +291,7 @@ static func confirm(server_api: RefCounted, claim_id: String) -> Outcome:
 	if server_api == null or claim_id == "":
 		return _invalid("invalid_confirmation", "server_api and claim_id are required")
 	return await _settle(func() -> Variant:
-		return await server_api.post_integrations_rewards_claims_claim_id_confirm(claim_id)
+		return await server_api.post_environments_rewards_claims_claim_id_confirm(claim_id)
 	)
 
 

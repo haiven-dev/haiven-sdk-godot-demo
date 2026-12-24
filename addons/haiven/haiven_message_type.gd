@@ -106,6 +106,8 @@ const SESSION_MEMBER_LEFT: String = "session.member.left"
 const SESSION_UPDATED: String = "session.updated"
 ## The registered `session.closed` wire value.
 const SESSION_CLOSED: String = "session.closed"
+## The registered `session.chat.declared` wire value.
+const SESSION_CHAT_DECLARED: String = "session.chat.declared"
 ## The registered `p2p.signal` wire value.
 const P2P_SIGNAL: String = "p2p.signal"
 ## The registered `p2p.signal.received` wire value.
@@ -164,6 +166,7 @@ const _REGISTERED := {
 	SESSION_MEMBER_LEFT: true,
 	SESSION_UPDATED: true,
 	SESSION_CLOSED: true,
+	SESSION_CHAT_DECLARED: true,
 	P2P_SIGNAL: true,
 	P2P_SIGNAL_RECEIVED: true,
 	P2P_SIGNAL_ACK: true,

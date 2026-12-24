@@ -41,8 +41,9 @@ const DEFAULT_ENVIRONMENT := Table.DEFAULT_ENVIRONMENT
 const DEFAULT_CONFIG_PATH := "res://haiven.cfg"
 ## The [ConfigFile] section that holds the setup keys.
 const CONFIG_SECTION := "haiven"
-## The setup keys a configuration reads.
-const KEYS: PackedStringArray = ["environment", "integration_id", "redirect_uri", "app_id", "api_base_url"]
+## The setup keys a configuration reads. `environment_id` is the same value as
+## `integration_id`. Either key supplies it. `integration_id` is not removed.
+const KEYS: PackedStringArray = ["environment", "environment_id", "integration_id", "redirect_uri", "app_id", "api_base_url"]
 
 const _API_VERSION := "/v0"
 const _Self := preload("haiven_config.gd")
@@ -54,7 +55,13 @@ var _api_base_url := ""
 
 ## The value from the config you download in Studio at https://haiven.gg. Do not change it.
 var environment := ""
-## The public integration id from Studio > SDK.
+## The public environment id from Studio. [member integration_id] is the same value.
+var environment_id: String:
+	get:
+		return integration_id
+	set(value):
+		integration_id = value
+## Alias of [member environment_id]. The same value. Not removed.
 var integration_id := ""
 ## The sign-in redirect registered on the integration.
 var redirect_uri := ""
@@ -77,7 +84,8 @@ var error_message := ""
 var guidance: ErrorGuidance = null
 
 
-## Reads the canonical setup keys: `environment`, `integration_id`,
+## Reads the canonical setup keys: `environment`, `integration_id` or
+## `environment_id` (the same value; both must match when set),
 ## `redirect_uri`, `app_id` and `api_base_url`. `environment` defaults to
 ## [constant DEFAULT_ENVIRONMENT] and `redirect_uri` to
 ## [constant DEFAULT_REDIRECT_URI]. Other keys are ignored.
@@ -88,7 +96,25 @@ func _init(config: Dictionary = {}, missing_source: String = "") -> void:
 	environment = _text(config, "environment")
 	if environment.is_empty():
 		environment = DEFAULT_ENVIRONMENT
-	integration_id = _text(config, "integration_id")
+	var saw_legacy := _has_text(config, "integration_id")
+	var saw_canonical := _has_text(config, "environment_id")
+	var legacy := _text(config, "integration_id")
+	var canonical := _text(config, "environment_id")
+	if saw_legacy and saw_canonical and legacy != canonical:
+		redirect_uri = _text(config, "redirect_uri")
+		if redirect_uri.is_empty():
+			redirect_uri = DEFAULT_REDIRECT_URI
+		app_id = _text(config, "app_id")
+		_api_base_url = _text(config, "api_base_url")
+		_refuse(
+			SdkErrorCode.CONFIG_MISSING_INTEGRATION_ID,
+			"environment_id and integration_id must match.",
+		)
+		return
+	if saw_legacy:
+		integration_id = legacy
+	elif saw_canonical:
+		integration_id = canonical
 	redirect_uri = _text(config, "redirect_uri")
 	if redirect_uri.is_empty():
 		redirect_uri = DEFAULT_REDIRECT_URI
@@ -224,7 +250,7 @@ func _validate(api_base_url: String) -> void:
 	if integration_id.strip_edges().is_empty():
 		_refuse(
 			SdkErrorCode.CONFIG_MISSING_INTEGRATION_ID,
-			("integration_id is required. " + _missing_source).strip_edges(),
+			("environment_id or integration_id is required. " + _missing_source).strip_edges(),
 		)
 		return
 	if _is_localhost_redirect(redirect_uri):
@@ -284,6 +310,10 @@ static func _has_space_or_control(value: String) -> bool:
 		if value.unicode_at(index) <= 0x20 or value.unicode_at(index) == 0x7f:
 			return true
 	return false
+
+
+static func _has_text(config: Dictionary, key: String) -> bool:
+	return config.has(key) and config[key] != null
 
 
 static func _text(config: Dictionary, key: String) -> String:

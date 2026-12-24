@@ -3,6 +3,19 @@
 ## [method enqueue] never waits for network I/O. Events are deep-copied once,
 ## receive stable event/session IDs, and keep the same payload across retries.
 ## The default scheduler runs the pump and diagnostics on later Godot frames.
+##
+## Nothing is queued or sent until the host sets a consent mode other than
+## [constant CONSENT_DISABLED], the default: pass it as the `consent` option or
+## call [method set_consent]. The host sets it after applying its own notice,
+## consent, age-gating, region and platform rules; the SDK never infers it.
+## Under [constant CONSENT_ESSENTIAL] events carry no analytics session id and
+## must not be attributed to a player, but the api's transport, not the batcher,
+## decides whether a bearer is attached. An event accepted under Essential keeps
+## the anonymous api even if consent is raised before the batch is taken. Any
+## other event uses `api` while consent is Extended, and the anonymous api if
+## consent is lowered before the batch is taken. A batch contains only events
+## that share a sender, and that choice holds across its retries. Without an
+## `anonymous_api`, Essential queues and sends nothing, like Disabled.
 class_name HaivenAnalytics
 extends RefCounted
 
@@ -15,6 +28,18 @@ const BATCH_DROPPED := "batch_dropped"
 const EVENT_REJECTED := "event_rejected"
 const INVALID_CONFIGURATION := "invalid_configuration"
 
+## Nothing is queued or sent. The default.
+const CONSENT_DISABLED := "disabled"
+## Only `sdk.health` and `game.launch`, which need no consent prompt, with no
+## analytics session id. Every other event type is dropped.
+const CONSENT_ESSENTIAL := "essential"
+## Every event type. Set it only after the player opts in.
+const CONSENT_EXTENDED := "extended"
+## The only Essential client events.
+const ESSENTIAL_EVENT_TYPES: Array[String] = ["sdk.health", "game.launch"]
+## Stripped before the request is sent. Set only when the event is accepted under Essential.
+const _ACCEPTED_ANONYMOUS := "_acceptedAnonymous"
+
 ## A non-fatal pipeline observation. Keys are `kind`, `eventIds`, `attempt`,
 ## `delaySeconds`, `error`, and `reason`.
 signal diagnostic(value: Dictionary)
@@ -22,6 +47,8 @@ signal diagnostic(value: Dictionary)
 signal idle
 
 var _api: RefCounted
+# Sends batches taken under Essential; null when the host supplied none.
+var _anonymous_api: RefCounted
 var _context: Dictionary
 var _options: Dictionary
 var _analytics_session_id: String
@@ -37,6 +64,10 @@ var _buffered_events := 0
 var _dropped_events := 0
 var _retry_count := 0
 var _configuration_error := ""
+var _consent := CONSENT_DISABLED
+# Moves on every lowering of the consent mode, so a batch taken before the
+# change is dropped rather than sent or retried.
+var _consent_epoch := 0
 
 
 func _init(
@@ -51,6 +82,7 @@ func _init(
 	post: Callable = Callable(),
 ) -> void:
 	_api = api
+	_anonymous_api = options.get("anonymous_api") as RefCounted
 	_context = context.duplicate(true)
 	_options = {
 		"batch_size": int(options.get("batch_size", 100)),
@@ -60,6 +92,7 @@ func _init(
 		"initial_retry_delay_seconds": float(options.get("initial_retry_delay_seconds", 1.0)),
 		"max_retry_delay_seconds": float(options.get("max_retry_delay_seconds", 30.0)),
 	}
+	_consent = _recognised_consent(options.get("consent", CONSENT_DISABLED))
 	_configuration_error = _validate_options()
 	_analytics_session_id = analytics_session_id if analytics_session_id != "" else Rewards.new_uuid_v7()
 	_next_event_id = next_event_id if next_event_id.is_valid() else Rewards.new_uuid_v7
@@ -70,7 +103,8 @@ func _init(
 
 
 ## Adds an event without waiting for a frame, timer, or network request.
-## Returns false when the memory bound has been reached or after [method dispose].
+## Returns false when the consent mode does not allow the event type, when the
+## memory bound has been reached, or after [method dispose].
 func enqueue(type: String, properties: Dictionary = {}, occurred_at: String = "") -> bool:
 	if _disposed:
 		return false
@@ -80,13 +114,17 @@ func enqueue(type: String, properties: Dictionary = {}, occurred_at: String = ""
 	if type == "":
 		_publish(_diagnostic(EVENT_REJECTED, [], 0, 0.0, null, "analytics event type is required"))
 		return false
-	var event := {
-		"analyticsSessionId": _analytics_session_id,
-		"eventId": str(_next_event_id.call()),
-		"occurredAt": occurred_at if occurred_at != "" else str(_now.call()),
-		"properties": properties.duplicate(true),
-		"type": type,
-	}
+	if not _allows(_consent, type):
+		return false
+	var event := {}
+	if _consent == CONSENT_EXTENDED:
+		event["analyticsSessionId"] = _analytics_session_id
+	elif _consent == CONSENT_ESSENTIAL:
+		event[_ACCEPTED_ANONYMOUS] = true
+	event["eventId"] = str(_next_event_id.call())
+	event["occurredAt"] = occurred_at if occurred_at != "" else str(_now.call())
+	event["properties"] = properties.duplicate(true)
+	event["type"] = type
 	if _buffered_events >= _options["max_buffered_events"]:
 		_dropped_events += 1
 		_publish(_diagnostic(QUEUE_FULL, [event["eventId"]], 0, 0.0, null, "analytics queue is full"))
@@ -109,6 +147,44 @@ func dropped_event_count() -> int:
 
 func retry_count() -> int:
 	return _retry_count
+
+
+## The consent mode currently in force: one of the CONSENT_ constants.
+func consent() -> String:
+	return _consent
+
+
+## Records a new consent mode from the host. It applies to queued events at
+## once: [constant CONSENT_DISABLED] deletes every unsent event, and
+## [constant CONSENT_ESSENTIAL] deletes every unsent event it does not allow
+## and removes the analytics session id from the rest. A request already in
+## flight cannot be recalled, but it is not retried after a lowering. Raising
+## the mode never restores a deleted event. Deleted events count as dropped and
+## are reported as [constant BATCH_DROPPED]. An unrecognised value is treated
+## as [constant CONSENT_DISABLED], and so is Essential without an `anonymous_api`.
+func set_consent(mode: String) -> void:
+	var next := _recognised_consent(mode)
+	var lowered := _consent_rank(next) < _consent_rank(_consent)
+	_consent = next
+	if not lowered:
+		return
+	_consent_epoch += 1
+	if _queue.is_empty():
+		return
+	var deleted: Array[String] = []
+	var kept: Array[Dictionary] = []
+	for event: Dictionary in _queue:
+		if not _allows(next, str(event.get("type", ""))):
+			deleted.append(str(event.get("eventId", "")))
+			continue
+		event.erase("analyticsSessionId")
+		kept.append(event)
+	_queue = kept
+	if deleted.is_empty():
+		return
+	_dropped_events += deleted.size()
+	_buffered_events -= deleted.size()
+	_publish(_diagnostic(BATCH_DROPPED, deleted, 0, 0.0, null, "telemetry consent withdrawn"))
 
 
 ## Empty when this batcher can accept events; otherwise describes why it cannot.
@@ -148,9 +224,14 @@ func _pump() -> void:
 			idle.emit()
 			return
 		var batch: Array[Dictionary] = []
-		while batch.size() < _options["batch_size"] and not _queue.is_empty():
+		var epoch := _consent_epoch
+		# An event accepted under Essential keeps the anonymous api across a later
+		# raise. The batch keeps that api for every retry.
+		var anonymous := _requires_anonymous(_queue[0])
+		var sender: RefCounted = _anonymous_api if anonymous else _api
+		while batch.size() < _options["batch_size"] and not _queue.is_empty() and _requires_anonymous(_queue[0]) == anonymous:
 			batch.append(_queue.pop_front())
-		await _send_with_retry(batch)
+		await _send_with_retry(batch, epoch, sender)
 		_buffered_events -= batch.size()
 	if _buffered_events > 0:
 		# Only an in-flight batch remains: queued events were removed by dispose.
@@ -160,16 +241,25 @@ func _pump() -> void:
 	idle.emit()
 
 
-func _send_with_retry(batch: Array[Dictionary]) -> void:
+func _send_with_retry(batch: Array[Dictionary], epoch: int, sender: RefCounted) -> void:
 	var ids := _event_ids(batch)
+	if sender == null:
+		# Essential admits nothing without an anonymous api, so this is a guard only.
+		_dropped_events += batch.size()
+		_publish(_diagnostic(BATCH_DROPPED, ids, 0, 0.0, null, "no anonymous api for an Essential batch"))
+		return
 	for attempt in range(_options["max_retries"] + 1):
 		if _disposed:
 			_dropped_events += batch.size()
 			_publish(_diagnostic(BATCH_DROPPED, ids, attempt, 0.0, null, "batcher disposed"))
 			return
-		var response: Variant = await _api.post_sdk_analytics_events({
+		if epoch != _consent_epoch:
+			_dropped_events += batch.size()
+			_publish(_diagnostic(BATCH_DROPPED, ids, attempt, 0.0, null, "telemetry consent withdrawn"))
+			return
+		var response: Variant = await sender.post_sdk_analytics_events({
 			"context": _context.duplicate(true),
-			"events": batch.duplicate(true),
+			"events": _wire_events(batch),
 		})
 		if _disposed:
 			_dropped_events += batch.size()
@@ -181,6 +271,10 @@ func _send_with_retry(batch: Array[Dictionary]) -> void:
 		var failure: Variant = response
 		if not response is RestError:
 			failure = RestError.new(0, response, "analytics reply was not an object")
+		if epoch != _consent_epoch:
+			_dropped_events += batch.size()
+			_publish(_diagnostic(BATCH_DROPPED, ids, attempt + 1, 0.0, failure, "telemetry consent withdrawn"))
+			return
 		if not failure.is_retryable() or attempt >= _options["max_retries"]:
 			_dropped_events += batch.size()
 			_publish(_diagnostic(
@@ -265,6 +359,44 @@ static func _diagnostic(
 		"error": error,
 		"reason": reason,
 	}
+
+
+static func _recognised_consent(mode: Variant) -> String:
+	if mode is String and (mode == CONSENT_ESSENTIAL or mode == CONSENT_EXTENDED):
+		return mode
+	return CONSENT_DISABLED
+
+
+static func _consent_rank(mode: String) -> int:
+	if mode == CONSENT_EXTENDED:
+		return 2
+	if mode == CONSENT_ESSENTIAL:
+		return 1
+	return 0
+
+
+# Essential needs an anonymous api: without one, an Essential batch could carry a bearer.
+func _allows(mode: String, type: String) -> bool:
+	return (mode != CONSENT_ESSENTIAL or _anonymous_api != null) and _permits(mode, type)
+
+
+func _requires_anonymous(event: Dictionary) -> bool:
+	return bool(event.get(_ACCEPTED_ANONYMOUS, false)) or _consent != CONSENT_EXTENDED
+
+
+func _wire_events(batch: Array[Dictionary]) -> Array:
+	var wired: Array = []
+	for event: Dictionary in batch:
+		var copy := event.duplicate(true)
+		copy.erase(_ACCEPTED_ANONYMOUS)
+		wired.append(copy)
+	return wired
+
+
+static func _permits(mode: String, type: String) -> bool:
+	if mode == CONSENT_EXTENDED:
+		return true
+	return mode == CONSENT_ESSENTIAL and ESSENTIAL_EVENT_TYPES.has(type)
 
 
 static func _event_ids(events: Array) -> Array[String]:

@@ -42,6 +42,8 @@ class V0:
 	const CHAT_TYPING_ID := "https://schemas.haiven.gg/chat-typing/v0.json"
 	## The input a client hands to the embedded policy evaluator for one piece of content.
 	const CONTENT_SAFETY_INPUT_ID := "https://schemas.haiven.gg/content-safety-input/v0.json"
+	## What Haiven signs when a depot of a game build passes its checks: the game, the depot, the manifest and how to start the game.
+	const DEPOT_BUILD_ID := "https://schemas.haiven.gg/depot-build/v0.json"
 	## A refresh hint that the signed-in account's entitlements changed, sent to its open sockets after the change commits. It carries no grants and authorizes nothing: re-read GET /users/me/entitlements unless that read already returned this projection version or a later one.
 	const ENTITLEMENTS_UPDATED_ID := "https://schemas.haiven.gg/entitlements-updated/v0.json"
 	## The guidance table SDKs, the CLI and the docs compile in: what each error code means for a developer, what to do next, and where the docs explain it, keyed by surface and code.
@@ -92,6 +94,8 @@ class V0:
 	const SAFETY_BUNDLE_MANIFEST_ID := "https://schemas.haiven.gg/safety-bundle-manifest/v0.json"
 	## A stable snake_case code for a failure an SDK detects on the client, before or without a server answer, such as invalid configuration or a sign-in callback that never arrives. Callers branch on this code and never on the message beside it. The set is open: a newer SDK may raise a code this list does not name yet, so a consumer must accept, preserve and forward a value it does not recognise.
 	const SDK_ERROR_CODE_ID := "https://schemas.haiven.gg/sdk-error-code/v0.json"
+	## A member or game-defined global chat was declared in a peer-to-peer session. The payload carries kind, and key when the chat is global.
+	const SESSION_CHAT_DECLARED_ID := "https://schemas.haiven.gg/session-chat-declared/v0.json"
 	## A peer-to-peer session closed; every member stops playing in it.
 	const SESSION_CLOSED_ID := "https://schemas.haiven.gg/session-closed/v0.json"
 	## A player joined the peer-to-peer session.
@@ -106,8 +110,10 @@ class V0:
 	const SESSION_RESUME_REQUEST_ID := "https://schemas.haiven.gg/session-resume-request/v0.json"
 	## The host changed the session's state, visibility or metadata.
 	const SESSION_UPDATED_ID := "https://schemas.haiven.gg/session-updated/v0.json"
-	## The ordered setup a game developer follows per engine, and the environment presets an SDK derives its URLs from, so the SDKs, the CLI, the docs and Studio show the same steps.
+	## The ordered setup a game developer follows per engine, and the Haiven deployment presets an SDK derives its URLs from, so the SDKs, the CLI, the docs and Studio show the same steps.
 	const SETUP_MANIFEST_ID := "https://schemas.haiven.gg/setup-manifest/v0.json"
+	## Haiven's signature that a depot of a game build passed its checks, as a DSSE envelope around a depot-build/v0 document.
+	const SIGNED_DEPOT_BUILD_ID := "https://schemas.haiven.gg/signed-depot-build/v0.json"
 	## Frames discarded after a WebSocket session expired.
 	const WS_AUTH_EXPIRED_DROPPED_ID := "https://schemas.haiven.gg/ws-auth-expired-dropped/v0.json"
 	## The payload a client sends on an auth frame, on the first handshake or re-authenticating an open socket. A bare token string is accepted in its place.

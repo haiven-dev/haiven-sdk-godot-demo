@@ -130,7 +130,9 @@ func _run() -> void:
 		api,
 		{"integrationId": "public-integration-id", "environment": "offline",
 			"platform": "godot", "sdk": {"name": "godot", "version": "0.0.0"}},
-		{"flush_interval_seconds": 0.0},
+		# Analytics sends nothing until the host sets a consent mode; "extended"
+		# only after the player opts in.
+		{"consent": Analytics.CONSENT_EXTENDED, "flush_interval_seconds": 0.0},
 		"offline-analytics-session",
 		func() -> String: return "event-1",
 		func() -> String: return "2026-10-14T00:00:00Z",

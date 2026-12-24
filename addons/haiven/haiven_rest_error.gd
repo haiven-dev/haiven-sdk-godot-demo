@@ -17,6 +17,7 @@ var body: Variant
 var code: String
 var message: String
 var retryable_override: Variant
+var _surface: String
 ## The additive `reason` a refusal carried, such as `redirect_not_allowed`, or
 ## an empty String.
 var reason: String
@@ -33,10 +34,12 @@ func _init(
 	detail: String = "",
 	can_retry: Variant = null,
 	environment: String = "",
+	sdk_code: String = "",
 ) -> void:
 	status_code = status
 	body = response_body
-	code = _code_of(response_body)
+	_surface = Guidance.SURFACE_REST if sdk_code.is_empty() else Guidance.SURFACE_SDK
+	code = _code_of(response_body) if sdk_code.is_empty() else sdk_code
 	reason = _reason_of(response_body)
 	retryable_override = can_retry
 	message = detail if detail != "" else (
@@ -69,7 +72,7 @@ func set_environment(environment: String) -> void:
 
 func _guidance_for(environment: String) -> ErrorGuidance:
 	if not code.is_empty():
-		return Guidance.lookup(Guidance.SURFACE_REST, code, reason, environment)
+		return Guidance.lookup(_surface, code, reason, environment)
 	if status_code > 0:
 		return Guidance.lookup(Guidance.SURFACE_HTTP_STATUS, str(status_code), "", environment)
 	return Guidance.lookup(Guidance.SURFACE_SDK, SdkErrorCode.TRANSPORT_UNREACHABLE, "", environment)

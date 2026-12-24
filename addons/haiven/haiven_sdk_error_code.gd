@@ -38,6 +38,8 @@ const REALTIME_OPENED_BEFORE_CONNECT: String = "realtime_opened_before_connect"
 const MAIN_THREAD_REQUIRED: String = "main_thread_required"
 ## The registered `transport_unreachable` wire value.
 const TRANSPORT_UNREACHABLE: String = "transport_unreachable"
+## The SDK cannot identify the game because its environment ID is missing or invalid.
+const CONFIG_INVALID_ENVIRONMENT_ID: String = "config_invalid_environment_id"
 
 const _REGISTERED := {
 	CONFIG_MISSING_INTEGRATION_ID: true,
@@ -54,6 +56,7 @@ const _REGISTERED := {
 	REALTIME_OPENED_BEFORE_CONNECT: true,
 	MAIN_THREAD_REQUIRED: true,
 	TRANSPORT_UNREACHABLE: true,
+	CONFIG_INVALID_ENVIRONMENT_ID: true,
 }
 
 ## Whether this binding was compiled knowing the value. Never a parse gate.

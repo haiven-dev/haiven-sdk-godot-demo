@@ -25,14 +25,14 @@ Files ending in `-source` are source; everything else is a ready-to-use
 binary. Each [release](https://github.com/haiven-dev/haiven-sdk-godot-demo/releases)
 carries a ready-to-run build for each platform, listed in
 `SHA256SUMS.binaries`, beside the project source. In
-[v0.1.0-preview.2](https://github.com/haiven-dev/haiven-sdk-godot-demo/releases/tag/v0.1.0-preview.2)
+[v0.1.0-preview.3](https://github.com/haiven-dev/haiven-sdk-godot-demo/releases/tag/v0.1.0-preview.3)
 they are:
 
 | Platform | Download | Run |
 |---|---|---|
-| Linux x64 | `haiven-godot-demo-player-0.1.0-preview.2-linux-x64.tar.gz` | `./HaivenGodotDemo.x86_64` |
-| Windows x64 | `haiven-godot-demo-player-0.1.0-preview.2-windows-x64.tar.gz` | `HaivenGodotDemo.exe` |
-| macOS | `haiven-godot-demo-player-0.1.0-preview.2-macos.tar.gz` | `HaivenGodotDemo.app`, from the `HaivenGodotDemo.zip` inside |
+| Linux x64 | `haiven-godot-demo-player-0.1.0-preview.3-linux-x64.tar.gz` | `./HaivenGodotDemo.x86_64` |
+| Windows x64 | `haiven-godot-demo-player-0.1.0-preview.3-windows-x64.tar.gz` | `HaivenGodotDemo.exe` |
+| macOS | `haiven-godot-demo-player-0.1.0-preview.3-macos.tar.gz` | `HaivenGodotDemo.app`, from the `HaivenGodotDemo.zip` inside |
 
 Every release names them `haiven-godot-demo-player-<version>-<platform>.tar.gz`
 and the source `haiven-godot-demo-<version>-source.zip`. Verify the download

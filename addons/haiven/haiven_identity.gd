@@ -81,7 +81,7 @@ func load_motd() -> Dictionary:
 	if _integration_id.is_empty():
 		return _failure("missing_integration_id")
 	var request_revision := _motd_revision
-	var response: Variant = await _api.get_motd(_integration_id)
+	var response: Variant = await _api.get_motd(null, _integration_id)
 	if request_revision != _motd_revision:
 		return _failure("superseded", "motd")
 	if response is RestError:

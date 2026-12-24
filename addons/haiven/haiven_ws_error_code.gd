@@ -138,6 +138,8 @@ const JURISDICTION_PROHIBITED: String = "jurisdiction_prohibited"
 const OWN_AGE_VERIFICATION_REQUIRED: String = "own_age_verification_required"
 ## The registered `child_lite_access_available` wire value.
 const CHILD_LITE_ACCESS_AVAILABLE: String = "child_lite_access_available"
+## The player can turn this feature on themselves and has not.
+const PLAYER_OPT_IN_REQUIRED: String = "player_opt_in_required"
 ## The registered `parental_consent_denied` wire value.
 const PARENTAL_CONSENT_DENIED: String = "parental_consent_denied"
 ## The registered `client_closed_request` wire value.
@@ -148,6 +150,10 @@ const SESSION_NOT_FOUND: String = "session_not_found"
 const PEER_NOT_IN_SESSION: String = "peer_not_in_session"
 ## The registered `relay_unavailable` wire value.
 const RELAY_UNAVAILABLE: String = "relay_unavailable"
+## The account is disabled until it is re-enabled.
+const ACCOUNT_DISABLED: String = "account_disabled"
+## The account is banned until the ban ends or is lifted.
+const ACCOUNT_BANNED: String = "account_banned"
 
 const _REGISTERED := {
 	UNAUTHORIZED: true,
@@ -214,11 +220,14 @@ const _REGISTERED := {
 	JURISDICTION_PROHIBITED: true,
 	OWN_AGE_VERIFICATION_REQUIRED: true,
 	CHILD_LITE_ACCESS_AVAILABLE: true,
+	PLAYER_OPT_IN_REQUIRED: true,
 	PARENTAL_CONSENT_DENIED: true,
 	CLIENT_CLOSED_REQUEST: true,
 	SESSION_NOT_FOUND: true,
 	PEER_NOT_IN_SESSION: true,
 	RELAY_UNAVAILABLE: true,
+	ACCOUNT_DISABLED: true,
+	ACCOUNT_BANNED: true,
 }
 
 ## Whether this binding was compiled knowing the value. Never a parse gate.

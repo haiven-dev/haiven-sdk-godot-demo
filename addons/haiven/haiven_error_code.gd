@@ -332,6 +332,8 @@ const JURISDICTION_PROHIBITED: String = "jurisdiction_prohibited"
 const OWN_AGE_VERIFICATION_REQUIRED: String = "own_age_verification_required"
 ## The registered `child_lite_access_available` wire value.
 const CHILD_LITE_ACCESS_AVAILABLE: String = "child_lite_access_available"
+## The player can turn this feature on themselves and has not.
+const PLAYER_OPT_IN_REQUIRED: String = "player_opt_in_required"
 ## The registered `age_gate_no_pending_challenge` wire value.
 const AGE_GATE_NO_PENDING_CHALLENGE: String = "age_gate_no_pending_challenge"
 ## The registered `age_gate_no_active_session` wire value.
@@ -422,6 +424,60 @@ const INSUFFICIENT_GAME_ITEMS: String = "insufficient_game_items"
 const IDEMPOTENCY_CONFLICT: String = "idempotency_conflict"
 ## The registered `item_not_consumable` wire value.
 const ITEM_NOT_CONSUMABLE: String = "item_not_consumable"
+## The registered `quest_set_changed` wire value.
+const QUEST_SET_CHANGED: String = "quest_set_changed"
+## The registered `build_manifest_invalid` wire value.
+const BUILD_MANIFEST_INVALID: String = "build_manifest_invalid"
+## The registered `build_upload_conflict` wire value.
+const BUILD_UPLOAD_CONFLICT: String = "build_upload_conflict"
+## The registered `build_chunk_reservation_conflict` wire value.
+const BUILD_CHUNK_RESERVATION_CONFLICT: String = "build_chunk_reservation_conflict"
+## The registered `build_storage_recovery_in_progress` wire value.
+const BUILD_STORAGE_RECOVERY_IN_PROGRESS: String = "build_storage_recovery_in_progress"
+## The new chunks would take the game past its lifetime build storage limit.
+const BUILD_STORAGE_QUOTA_EXCEEDED: String = "build_storage_quota_exceeded"
+## The account is disabled until it is re-enabled.
+const ACCOUNT_DISABLED: String = "account_disabled"
+## The feature is switched off on this Haiven deployment.
+const FEATURE_DISABLED: String = "feature_disabled"
+## The account still owns communities. Delete or transfer each one before disabling it.
+const ACCOUNT_OWNS_COMMUNITIES: String = "account_owns_communities"
+## A studio owns the community, so it cannot be transferred.
+const COMMUNITY_OWNED_BY_STUDIO: String = "community_owned_by_studio"
+## The community cannot be transferred to its current owner.
+const COMMUNITY_TRANSFER_SELF_FORBIDDEN: String = "community_transfer_self_forbidden"
+## The studio cannot be transferred to its current owner.
+const STUDIO_TRANSFER_SELF_FORBIDDEN: String = "studio_transfer_self_forbidden"
+## The studio is frozen while its owner's account winds down.
+const STUDIO_FROZEN: String = "studio_frozen"
+## A legal hold keeps the account, so it cannot be deleted.
+const LEGAL_HOLD_ACTIVE: String = "legal_hold_active"
+## The legal hold has already been released.
+const LEGAL_HOLD_RELEASED: String = "legal_hold_released"
+## The account is banned until the ban ends or is lifted.
+const ACCOUNT_BANNED: String = "account_banned"
+## The ban to lift is not the one in force on the account.
+const ACCOUNT_NOT_BANNED: String = "account_not_banned"
+## The account's deletion has started, so it can no longer be banned, unbanned or disabled.
+const ACCOUNT_DELETION_STARTED: String = "account_deletion_started"
+## This ban has already been appealed.
+const BAN_ALREADY_APPEALED: String = "ban_already_appealed"
+## The ban can no longer be appealed, or its appeal answered.
+const BAN_APPEAL_CLOSED: String = "ban_appeal_closed"
+## The ban has no appeal waiting for an answer.
+const BAN_APPEAL_NOT_PENDING: String = "ban_appeal_not_pending"
+## The ban is no longer the latest on the account. Read the ban again before appealing.
+const BAN_CHANGED: String = "ban_changed"
+## The account's last data export is still being built.
+const DATA_EXPORT_PENDING: String = "data_export_pending"
+## The account requested a data export less than a day ago.
+const DATA_EXPORT_TOO_SOON: String = "data_export_too_soon"
+## The data export is still being built, failed or has expired.
+const DATA_EXPORT_NOT_READY: String = "data_export_not_ready"
+## Data exports are not available on this Haiven deployment.
+const DATA_EXPORT_UNAVAILABLE: String = "data_export_unavailable"
+## The request waited too long for other work to finish. Nothing was changed, so retry shortly.
+const TEMPORARILY_UNAVAILABLE: String = "temporarily_unavailable"
 
 const _REGISTERED := {
 	UNAUTHORIZED: true,
@@ -585,6 +641,7 @@ const _REGISTERED := {
 	JURISDICTION_PROHIBITED: true,
 	OWN_AGE_VERIFICATION_REQUIRED: true,
 	CHILD_LITE_ACCESS_AVAILABLE: true,
+	PLAYER_OPT_IN_REQUIRED: true,
 	AGE_GATE_NO_PENDING_CHALLENGE: true,
 	AGE_GATE_NO_ACTIVE_SESSION: true,
 	AGE_GATE_VENDOR_REJECTED: true,
@@ -630,6 +687,33 @@ const _REGISTERED := {
 	INSUFFICIENT_GAME_ITEMS: true,
 	IDEMPOTENCY_CONFLICT: true,
 	ITEM_NOT_CONSUMABLE: true,
+	QUEST_SET_CHANGED: true,
+	BUILD_MANIFEST_INVALID: true,
+	BUILD_UPLOAD_CONFLICT: true,
+	BUILD_CHUNK_RESERVATION_CONFLICT: true,
+	BUILD_STORAGE_RECOVERY_IN_PROGRESS: true,
+	BUILD_STORAGE_QUOTA_EXCEEDED: true,
+	ACCOUNT_DISABLED: true,
+	FEATURE_DISABLED: true,
+	ACCOUNT_OWNS_COMMUNITIES: true,
+	COMMUNITY_OWNED_BY_STUDIO: true,
+	COMMUNITY_TRANSFER_SELF_FORBIDDEN: true,
+	STUDIO_TRANSFER_SELF_FORBIDDEN: true,
+	STUDIO_FROZEN: true,
+	LEGAL_HOLD_ACTIVE: true,
+	LEGAL_HOLD_RELEASED: true,
+	ACCOUNT_BANNED: true,
+	ACCOUNT_NOT_BANNED: true,
+	ACCOUNT_DELETION_STARTED: true,
+	BAN_ALREADY_APPEALED: true,
+	BAN_APPEAL_CLOSED: true,
+	BAN_APPEAL_NOT_PENDING: true,
+	BAN_CHANGED: true,
+	DATA_EXPORT_PENDING: true,
+	DATA_EXPORT_TOO_SOON: true,
+	DATA_EXPORT_NOT_READY: true,
+	DATA_EXPORT_UNAVAILABLE: true,
+	TEMPORARILY_UNAVAILABLE: true,
 }
 
 ## Whether this binding was compiled knowing the value. Never a parse gate.

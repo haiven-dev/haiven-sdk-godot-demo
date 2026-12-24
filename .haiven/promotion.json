@@ -1,8 +1,10 @@
 {
-  "artifact_digest": "sha256:215e52c26c9ca4597fb095413ed3e3fb49e45c0dc5843b4ed1f5163ae7d2e593",
+  "artifact_digest": "sha256:0d640bb6b87c7b27f354ce58129fc8b3e879030dbcbe892c8bd9d827dadac09f",
   "paths": [
     ".gitignore",
+    "CHANGELOG.md",
     "CONTRIBUTING.md",
+    "CONTRIBUTORS.md",
     "LICENSE",
     "README.md",
     "addons/haiven/LICENSE",
@@ -56,13 +58,13 @@
     "project.godot",
     "test_install_addon.py"
   ],
-  "plan_id": "sha256:849e99d5f8459eabf4022bc12ad1aad9ad86040b189c269fce2be5ff4dfee2c6",
+  "plan_id": "sha256:4953994a15e14503e649372e380d9c69468c06d1dedc8b60e1488d9436a2f793",
   "reviewed_ref": "refs/remotes/origin/main",
-  "reviewed_sha": "f6575683c4fb93632ba08cb1c3ad717ccec291bc",
+  "reviewed_sha": "3fbd0f3d8e6f68cee3302379c17fd49e5b8c72bf",
   "schema_version": 1,
-  "source_sha": "f6575683c4fb93632ba08cb1c3ad717ccec291bc",
-  "source_tree_sha": "3e995849bfbb1ca4dbdb637496c8af257499521a",
-  "target_base_sha": "780c4a9942ef6d56060819c98ff480fa079d7846",
+  "source_sha": "3fbd0f3d8e6f68cee3302379c17fd49e5b8c72bf",
+  "source_tree_sha": "170b4dedb146b5536c68cd969d677571c2dc2d1e",
+  "target_base_sha": "c56ea28c5f7b8f31c77d9dda6057ea0025c9f51a",
   "target_repository": "haiven-dev/haiven-sdk-godot-demo",
   "version_policy_sha": null
 }

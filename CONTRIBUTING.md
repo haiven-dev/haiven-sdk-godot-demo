@@ -35,6 +35,15 @@ credentials. Do not replace `addons/haiven` with files from outside this
 repository unless the pull request is explicitly updating that addon and
 says where the copy came from.
 
+## After your pull request merges
+
+A maintainer squash-merges an approved pull request into one commit. You stay
+its author, and anyone else who wrote a commit in it is credited as a
+co-author. This repository is published from Haiven's source, so the
+maintainer then carries your change into that source with the same authorship;
+otherwise the next publish would undo it. Your merged pull request is then
+listed in [CONTRIBUTORS.md](CONTRIBUTORS.md).
+
 ## Checks
 
 Godot 4.5.1 is the version this demo is written for. From the repository
